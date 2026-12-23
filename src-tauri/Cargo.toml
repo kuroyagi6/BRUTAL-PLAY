@@ -74,6 +74,8 @@ qrcode = { version = "0.14", default-features = false }
 # ── end [bus] ──
 
 # ── [ship] updater, bundling ──
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 # ── end [ship] ──
 
 [dev-dependencies]

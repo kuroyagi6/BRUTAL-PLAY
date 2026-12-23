@@ -30,6 +30,34 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "icon": ["icons/icon.ico", "icons/icon.png"]
+    "createUpdaterArtifacts": false,
+    "publisher": "kuroyagi6",
+    "homepage": "https://github.com/kuroyagi6/BRUTAL-PLAY",
+    "category": "Music",
+    "shortDescription": "BRUTAL - a local-first music player",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "PLACEHOLDER-NOT-A-KEY: replace with the contents of your brutal-updater.key.pub (see RELEASING-TAURI.md)",
+      "endpoints": [
+        "https://github.com/kuroyagi6/BRUTAL-PLAY/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "quiet"
+      }
+    }
   }
 }
