@@ -1,0 +1,118 @@
+[
+  { "url": "not a url", "error": "Invalid URL" },
+  { "url": "", "error": "Invalid URL" },
+  { "url": "lrclib.net/api/get", "error": "Invalid URL" },
+  { "url": "https://", "error": "Invalid URL" },
+  { "url": "https://exa mple.com/", "error": "Invalid URL" },
+  { "url": "http://lrclib.net/api/get", "error": "Host not allowed: lrclib.net" },
+  { "url": "ftp://lrclib.net/", "error": "Host not allowed: lrclib.net" },
+  { "url": "wss://api.deezer.com/", "error": "Host not allowed: api.deezer.com" },
+  { "url": "https://evil.example/", "error": "Host not allowed: evil.example" },
+  { "url": "https://sub.lrclib.net/", "error": "Host not allowed: sub.lrclib.net" },
+  { "url": "https://lrclib.net.evil.example/", "error": "Host not allowed: lrclib.net.evil.example" },
+  { "url": "https://lrclib.net@evil.example/", "error": "Host not allowed: evil.example" },
+  { "url": "https://evil.example/?u=https://lrclib.net/", "error": "Host not allowed: evil.example" },
+  { "url": "https://musicbrainz.org./ws/2/", "error": "Host not allowed: musicbrainz.org." },
+  { "url": "https://wikipedia.org/", "error": "Host not allowed: wikipedia.org" },
+  { "url": "https://de.wikipedia.org/", "error": "Host not allowed: de.wikipedia.org" },
+  { "url": "mailto:someone@lrclib.net", "error": "Host not allowed: " },
+  { "url": "https://[::1]/", "error": "Host not allowed: [::1]" },
+  { "url": "https://127.0.0.1/", "error": "Host not allowed: 127.0.0.1" },
+  { "url": "https://0x7f.1/", "error": "Host not allowed: 127.0.0.1" },
+  { "url": "https://xn--lrclb-0ra.net/", "error": "Host not allowed: xn--lrclb-0ra.net" },
+  { "url": "https://api.genius.com/search?q=x", "error": "Missing token for api.genius.com" },
+  { "url": "https://api.genius.com/search?q=x", "opts": null, "error": "Missing token for api.genius.com" },
+  { "url": "https://api.genius.com/search?q=x", "opts": { "bearer": "  \t\n " }, "error": "Missing token for api.genius.com" },
+  { "url": "https://api.genius.com/search?q=x", "opts": { "bearer": "" }, "error": "Missing token for api.genius.com" },
+  { "url": "https://api.genius.com/search?q=x", "opts": { "bearer": 42 }, "error": "Missing token for api.genius.com" },
+  { "url": "https://api.genius.com/search?q=x", "opts": { "bearer": ["tok"] }, "error": "Missing token for api.genius.com" },
+  { "url": "https://api.genius.com/search?q=x", "opts": "tok", "error": "Missing token for api.genius.com" },
+  { "url": "https://api.genius.com/search?q=x", "opts": { "token": "tok" }, "error": "Missing token for api.genius.com" },
+  {
+    "url": "https://api.genius.com/referents?song_id=1&text_format=plain&per_page=50",
+    "opts": { "bearer": " tok-123 " },
+    "fetch": {
+      "url": "https://api.genius.com/referents?song_id=1&text_format=plain&per_page=50",
+      "headers": { "accept": "application/json", "authorization": "Bearer tok-123", "user-agent": "BrutalPlayer/1.0 (https://github.com/brutal-player)" }
+    }
+  },
+  {
+    "url": "https://api.genius.com/search?q=x",
+    "opts": { "bearer": "\u00a0\ufeff\u2028tok\u3000\r\n" },
+    "fetch": {
+      "url": "https://api.genius.com/search?q=x",
+      "headers": { "accept": "application/json", "authorization": "Bearer tok", "user-agent": "BrutalPlayer/1.0 (https://github.com/brutal-player)" }
+    }
+  },
+  {
+    "url": "https://api.genius.com/search?q=x",
+    "opts": { "bearer": "a\u0100b" },
+    "error": "Cannot convert argument to a ByteString because the character at index 8 has a value of 256 which is greater than 255."
+  },
+  {
+    "url": "https://api.genius.com/search?q=x",
+    "opts": { "bearer": "\ud83c\udfb5" },
+    "error": "Cannot convert argument to a ByteString because the character at index 7 has a value of 55356 which is greater than 255."
+  },
+  {
+    "url": "https://api.genius.com/search?q=x",
+    "opts": { "bearer": "a\nb" },
+    "jsError": "Headers.append: \"Bearer a\nb\" is an invalid header value.",
+    "rustError": "Headers.append: invalid Authorization header value."
+  },
+  {
+    "url": "HTTPS://LRCLIB.NET/api/get?artist_name=A B&track_name=Ünïcode",
+    "fetch": {
+      "url": "https://lrclib.net/api/get?artist_name=A%20B&track_name=%C3%9Cn%C3%AFcode",
+      "headers": { "accept": "application/json", "user-agent": "BrutalPlayer/1.0 (https://github.com/brutal-player)" }
+    }
+  },
+  {
+    "url": "  https://lrclib.net:8443/api/search?q=x#frag  ",
+    "opts": { "bearer": "must-not-leak" },
+    "fetch": {
+      "url": "https://lrclib.net:8443/api/search?q=x#frag",
+      "headers": { "accept": "application/json", "user-agent": "BrutalPlayer/1.0 (https://github.com/brutal-player)" }
+    }
+  },
+  {
+    "url": "https://api.deezer.com/search/artist?q=Nas",
+    "opts": { "bearer": "must-not-leak" },
+    "fetch": {
+      "url": "https://api.deezer.com/search/artist?q=Nas",
+      "headers": { "accept": "application/json", "user-agent": "BrutalPlayer/1.0 (https://github.com/brutal-player)" }
+    }
+  },
+  {
+    "url": "https://en.wikipedia.org/w/api.php?action=query&format=json",
+    "fetch": {
+      "url": "https://en.wikipedia.org/w/api.php?action=query&format=json",
+      "headers": { "accept": "application/json", "user-agent": "BrutalPlayer/1.0 (https://github.com/brutal-player)" }
+    }
+  },
+  {
+    "url": "https://www.wikidata.org/wiki/Special:EntityData/Q1.json",
+    "fetch": {
+      "url": "https://www.wikidata.org/wiki/Special:EntityData/Q1.json",
+      "headers": { "accept": "application/json", "user-agent": "BrutalPlayer/1.0 (https://github.com/brutal-player)" }
+    }
+  },
+  {
+    "url": "https://itunes.apple.com/search?term=a&entity=song",
+    "fetch": {
+      "url": "https://itunes.apple.com/search?term=a&entity=song",
+      "headers": { "accept": "application/json", "user-agent": "BrutalPlayer/1.0 (https://github.com/brutal-player)" }
+    }
+  },
+  {
+    "url": "https://musicbrainz.org/ws/2/artist/?query=artist%3A%22Nas%22&fmt=json&limit=1",
+    "fetch": {
+      "url": "https://musicbrainz.org/ws/2/artist/?query=artist%3A%22Nas%22&fmt=json&limit=1",
+      "headers": { "accept": "application/json", "user-agent": "BrutalPlayer/1.0 (https://github.com/brutal-player)" }
+    }
+  },
+  {
+    "url": "https://user:pw@musicbrainz.org/ws/2/",
+    "error": "Request cannot be constructed from a URL that includes credentials: https://user:pw@musicbrainz.org/ws/2/"
+  }
+]

@@ -44,6 +44,10 @@ notify = "8"
 # ── end [library] ──
 
 # ── [net] allowlisted JSON fetch, ICY radio metadata ──
+# ICY needs a raw HTTP/1.1 client (Node-http quirks, not reqwest's); these are
+# the same rustls/ring + Mozilla roots reqwest already builds, so no new code.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
 # ── end [net] ──
 
 # ── [drive] Google OAuth + Drive ──
