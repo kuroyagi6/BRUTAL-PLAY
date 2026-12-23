@@ -302,6 +302,14 @@ export const useAudioPlayer = () => {
         console.warn("Could not set referrerPolicy on Audio element");
       }
       audio.preload = "auto";
+      // Tauri serves stream-mode files from http://local-media.localhost, a
+      // different origin from the app. Without CORS mode Chromium silences a
+      // cross-origin element inside the Web Audio graph (EQ/visualizer), so
+      // request it; the protocol echoes the app's origin back. Tauri-only so
+      // the Electron path is untouched.
+      if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+        audio.crossOrigin = "anonymous";
+      }
       audioRef.current = audio;
     }
     const audio = audioRef.current;

@@ -39,6 +39,7 @@ import { useVideoLibrary } from './library/useVideoLibrary';
 import { useFolderWatch } from './library/useFolderWatch';
 import { useRemoteServer, type RemoteStatus, type RemoteDevice } from './remote/useRemoteServer';
 import { MenuHost } from './menus/MenuHost';
+import { BackupHint } from './backup/BackupHint';
 import { useContextMenu } from './menus/useContextMenu';
 import type { MenuActions } from './menus/types';
 
@@ -1451,6 +1452,9 @@ export default function App() {
 
       {/* Every context menu renders here, driven by src/menus/registry.tsx */}
       <MenuHost menu={menu} actions={menuActions} />
+
+      {/* Tauri-only, one-time: points a fresh install at Settings → BACKUP → IMPORT. */}
+      <BackupHint />
 
       {/* Folder icon rename — display name only, never the folder on disk. */}
       <RenameFolderDialog path={renameFolderPath} onClose={() => setRenameFolderPath(null)} />
