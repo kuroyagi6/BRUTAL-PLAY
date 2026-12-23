@@ -4,6 +4,7 @@
 import * as mm from 'music-metadata-browser';
 import type { Track } from '../types';
 import { explicitFromNativeTags, explicitFromText } from '../library/explicit';
+import { playableUrl } from '../platform/mediaUrl';
 
 export interface ParsedMeta {
   title?: string;
@@ -78,7 +79,7 @@ export async function parseFromBlob(file: File): Promise<ParsedMeta> {
 
 /** Parse a native file via a URL the renderer can fetch (local-media protocol). */
 export async function parseFromUrl(url: string): Promise<ParsedMeta> {
-  return extract(await mm.fetchFromUrl(url));
+  return extract(await mm.fetchFromUrl(playableUrl(url)));
 }
 
 /** One entry as returned by the main process `scan-metadata` IPC channel. */

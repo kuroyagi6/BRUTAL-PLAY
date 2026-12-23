@@ -16,6 +16,7 @@
 // Kept as a pure function (deps injected) so both strategies are testable
 // without an <audio> element, an Electron main process, or the DOM.
 import type { Track } from '../types';
+import { playableUrl } from '../platform/mediaUrl';
 
 export type PlaybackMode = 'buffer' | 'stream';
 
@@ -56,5 +57,5 @@ export async function resolvePlayableSource(
     return { src: createObjectURL(new Blob([data])), isObjectUrl: true };
   }
 
-  return { src: track.url, isObjectUrl: false };
+  return { src: playableUrl(track.url), isObjectUrl: false };
 }
