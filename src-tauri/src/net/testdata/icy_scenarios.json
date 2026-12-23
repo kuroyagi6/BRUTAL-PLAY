@@ -1,0 +1,2240 @@
+[
+  {
+    "name": "http10_basic",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 16\r\nicy-name: Test FM\r\nicy-url: http://radio.example/home\r\n\r\n"
+        },
+        {
+          "fill": 16
+        },
+        {
+          "metaLen": 2
+        },
+        {
+          "text": "StreamTitle='Artist - Song';",
+          "padTo": 32
+        }
+      ]
+    },
+    "expect": {
+      "title": "Artist - Song",
+      "name": "Test FM",
+      "homepage": "http://radio.example/home",
+      "favicon": "http://radio.example/favicon.ico"
+    }
+  },
+  {
+    "name": "icy_status_line",
+    "routes": {
+      "/stream": [
+        {
+          "text": "ICY 200 OK\r\nicy-name:Shout\r\nicy-metaint:8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='X';"
+        }
+      ]
+    },
+    "expect": null,
+    "note": "Node's llhttp has rejected Shoutcast v1 'ICY 200 OK' status lines since Node 12, so Electron returned null here."
+  },
+  {
+    "name": "no_metaint",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nicy-name: Plain\r\nicy-url: https://plain.example\r\n\r\n"
+        },
+        {
+          "fill": 64
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": "Plain",
+      "homepage": "https://plain.example",
+      "favicon": "https://plain.example/favicon.ico"
+    }
+  },
+  {
+    "name": "empty_block_then_title",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 4\r\n\r\n"
+        },
+        {
+          "fill": 4
+        },
+        {
+          "metaLen": 0
+        },
+        {
+          "fill": 4
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='Y';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "Y",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "trickled_body",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 6\r\n\r\n"
+        },
+        {
+          "trickle": "AAAAAA\u0001StreamTitle='T';",
+          "ms": 3
+        }
+      ]
+    },
+    "expect": {
+      "title": "T",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "title_trimmed",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 2
+        },
+        {
+          "text": "StreamTitle='\t  Spaced  ';",
+          "padTo": 32
+        }
+      ]
+    },
+    "expect": {
+      "title": "Spaced",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "title_empty",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 2
+        },
+        {
+          "text": "StreamTitle='';StreamUrl='x';",
+          "padTo": 32
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "title_whitespace_only",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 2
+        },
+        {
+          "text": "StreamTitle='   ';",
+          "padTo": 32
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "no_stream_title",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 2
+        },
+        {
+          "text": "StreamUrl='http://x.example';",
+          "padTo": 32
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "title_unterminated",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 2
+        },
+        {
+          "text": "StreamTitle='never closed",
+          "padTo": 32
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "title_apostrophe",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 2
+        },
+        {
+          "text": "StreamTitle='It's Over';",
+          "padTo": 32
+        }
+      ]
+    },
+    "expect": {
+      "title": "It",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "title_second_field_first",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 3
+        },
+        {
+          "text": "StreamUrl='';StreamTitle='Late';",
+          "padTo": 48
+        }
+      ]
+    },
+    "expect": {
+      "title": "Late",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "title_utf8",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 3
+        },
+        {
+          "text": "StreamTitle='Beyoncé – Halo';",
+          "padTo": 48
+        }
+      ]
+    },
+    "expect": {
+      "title": "Beyoncé – Halo",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "title_latin1_byte",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 2
+        },
+        {
+          "text": "StreamTitle='Caf"
+        },
+        {
+          "hex": "e9"
+        },
+        {
+          "text": "';",
+          "padTo": 15
+        }
+      ]
+    },
+    "expect": {
+      "title": "Caf�",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "redirect_relative",
+    "url": "/a",
+    "routes": {
+      "/a": [
+        {
+          "text": "HTTP/1.1 302 Found\r\nLocation: /b?x=1\r\nContent-Length: 0\r\n\r\n"
+        }
+      ],
+      "/b": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 8\r\nicy-name: Moved\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='R';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "R",
+      "name": "Moved",
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "redirect_chain_3",
+    "url": "/r1",
+    "routes": {
+      "/r1": [
+        {
+          "text": "HTTP/1.1 301 Moved\r\nLocation: r2\r\n\r\n"
+        }
+      ],
+      "/r2": [
+        {
+          "text": "HTTP/1.1 307 Temporary\r\nLocation: {origin}/r3\r\n\r\n"
+        }
+      ],
+      "/r3": [
+        {
+          "text": "HTTP/1.1 308 Permanent\r\nLocation: /s\r\n\r\n"
+        }
+      ],
+      "/s": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='C';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "C",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "redirect_chain_4",
+    "url": "/r1",
+    "routes": {
+      "/r1": [
+        {
+          "text": "HTTP/1.1 302 Found\r\nLocation: /r2\r\n\r\n"
+        }
+      ],
+      "/r2": [
+        {
+          "text": "HTTP/1.1 303 See Other\r\nLocation: /r3\r\n\r\n"
+        }
+      ],
+      "/r3": [
+        {
+          "text": "HTTP/1.1 302 Found\r\nLocation: /r4\r\n\r\n"
+        }
+      ],
+      "/r4": [
+        {
+          "text": "HTTP/1.1 302 Found\r\nLocation: /s\r\n\r\n"
+        }
+      ],
+      "/s": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='C';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "redirect_no_location",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 302 Found\r\nContent-Length: 0\r\n\r\n"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "redirect_empty_location",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 302 Found\r\nLocation: \r\nContent-Length: 0\r\n\r\n"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "redirect_unsupported_scheme",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 302 Found\r\nLocation: ftp://files.example/x\r\n\r\n"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "redirect_duplicate_location_first_wins",
+    "url": "/a",
+    "routes": {
+      "/a": [
+        {
+          "text": "HTTP/1.1 302 Found\r\nLocation: /b\r\nLocation: /nowhere\r\n\r\n"
+        }
+      ],
+      "/b": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='F';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "F",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "http_404",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\nnot found"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "icy_401",
+    "routes": {
+      "/stream": [
+        {
+          "text": "ICY 401 Service Unavailable\r\n\r\n"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "status_100_then_200",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 100 Continue\r\n\r\n"
+        },
+        {
+          "text": "HTTP/1.1 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='K';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "K",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "ends_before_meta",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 100\r\nicy-name: Short\r\n\r\n"
+        },
+        {
+          "fill": 50
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": "Short",
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "content_length_short",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nContent-Length: 20\r\nicy-metaint: 16\r\n\r\n"
+        },
+        {
+          "fill": 16
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "Str"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "chunked",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nicy-metaint: 16\r\n\r\n"
+        },
+        {
+          "text": "a;ext=1\r\n"
+        },
+        {
+          "fill": 10
+        },
+        {
+          "text": "\r\n7\r\n"
+        },
+        {
+          "fill": 6
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "\r\n10\r\nStreamTitle='Z';\r\n0\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": "Z",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "chunked_bad_size",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nicy-metaint: 16\r\n\r\n"
+        },
+        {
+          "text": "zz\r\n"
+        },
+        {
+          "fill": 40
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "header_utf8_bytes_read_as_latin1",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-name: Café Ü\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": "CafÃ© Ã",
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "duplicate_icy_headers_joined",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-name: A\r\nICY-NAME: B\r\nicy-metaint: 8\r\nIcy-MetaInt: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='D';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "D",
+      "name": "A, B",
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "metaint_garbage",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: abc\r\n\r\n"
+        },
+        {
+          "fill": 40
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "metaint_numeric_prefix",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 8xyz\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='P';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "P",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "metaint_plus_sign",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: +8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='S';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "S",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "metaint_zero",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 0\r\n\r\n"
+        },
+        {
+          "fill": 40
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "metaint_negative_keeps_tail",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: -17\r\n\r\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u0001StreamTitle='N';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "N",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    },
+    "note": "parseInt gives -17 (truthy), so Buffer.subarray(-17) keeps the last 17 bytes. One write, so the result doesn't depend on TCP chunking."
+  },
+  {
+    "name": "homepage_without_scheme",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-url: www.radio.example\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": null,
+      "homepage": "www.radio.example",
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "homepage_uppercase_https",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-url: HTTPS://Radio.Example:8443/x/y?z#w\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": null,
+      "homepage": "HTTPS://Radio.Example:8443/x/y?z#w",
+      "favicon": "https://radio.example:8443/favicon.ico"
+    }
+  },
+  {
+    "name": "homepage_unparseable",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-url: http://\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": null,
+      "homepage": "http://",
+      "favicon": null
+    }
+  },
+  {
+    "name": "homepage_default_port_dropped",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-url: http://radio.example:80/\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": null,
+      "homepage": "http://radio.example:80/",
+      "favicon": "http://radio.example/favicon.ico"
+    }
+  },
+  {
+    "name": "empty_icy_headers_are_null",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-name:\r\nicy-url:   \r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "near_max_read_bytes",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 999970\r\n\r\n"
+        },
+        {
+          "fill": 999970
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='M';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "M",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "over_max_read_bytes",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 999990\r\n\r\n"
+        },
+        {
+          "fill": 999990
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='M';"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "bare_lf_head",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\nicy-metaint: 8\n\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='L';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "obs_fold_header",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-name: Folded\r\n  Name\r\n\r\n"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "http2_status_line",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/2 200 OK\r\nicy-name: Two\r\n\r\n"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "garbage_status_line",
+    "routes": {
+      "/stream": [
+        {
+          "text": "FOO 200 OK\r\nicy-name: Foo\r\n\r\n"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "header_8k_ok",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nx-pad: {pad8000}\r\nicy-name: Big\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": "Big",
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "header_20k_overflow",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nx-pad: {pad20000}\r\nicy-name: Big\r\n\r\n"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "reset_mid_body",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 100\r\nicy-name: Reset\r\n\r\n"
+        },
+        {
+          "fill": 10
+        },
+        {
+          "sleep": 50
+        },
+        {
+          "reset": true
+        }
+      ]
+    },
+    "expect": null,
+    "note": "A socket error after the headers reaches req 'error' first -> null (a clean close would give the headers-only result)."
+  },
+  {
+    "name": "request_shape",
+    "url": "/stream?a=1&b=%20#frag",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    },
+    "expectRequest": "GET /stream?a=1&b=%20 HTTP/1.1\r\nIcy-MetaData: 1\r\nUser-Agent: BrutalPlayer/1.0\r\nAccept: */*\r\nConnection: close\r\nHost: {hostport}\r\n\r\n"
+  },
+  {
+    "name": "request_empty_query",
+    "url": "/stream?",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    },
+    "expectRequest": "GET /stream HTTP/1.1\r\nIcy-MetaData: 1\r\nUser-Agent: BrutalPlayer/1.0\r\nAccept: */*\r\nConnection: close\r\nHost: {hostport}\r\n\r\n"
+  },
+  {
+    "name": "request_credentials",
+    "url": "http://us%20er:p%40ss@{hostport}/stream",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    },
+    "expectRequest": "GET /stream HTTP/1.1\r\nIcy-MetaData: 1\r\nUser-Agent: BrutalPlayer/1.0\r\nAccept: */*\r\nConnection: close\r\nHost: {hostport}\r\nAuthorization: Basic dXMgZXI6cEBzcw==\r\n\r\n"
+  },
+  {
+    "name": "invalid_url",
+    "url": "not a url",
+    "routes": {},
+    "expect": null
+  },
+  {
+    "name": "unsupported_scheme",
+    "url": "ftp://{hostport}/stream",
+    "routes": {},
+    "expect": null
+  },
+  {
+    "name": "connection_refused",
+    "url": "http://127.0.0.1:1/stream",
+    "routes": {},
+    "expect": null
+  },
+  {
+    "name": "slow_delayed_headers",
+    "slow": true,
+    "routes": {
+      "/stream": [
+        {
+          "sleepT": 0.5
+        },
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='W';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "W",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "slow_hang_before_headers",
+    "slow": true,
+    "routes": {
+      "/stream": [
+        {
+          "hang": true
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "slow_hang_after_headers",
+    "slow": true,
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 16\r\nicy-name: Hung\r\n\r\n"
+        },
+        {
+          "hang": true
+        }
+      ]
+    },
+    "expect": null,
+    "note": "The socket idle timeout (armed by the last read, i.e. the headers) fires just before the 8 s guard: req 'error' -> null."
+  },
+  {
+    "name": "slow_trickle_past_guard",
+    "slow": true,
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 100000\r\nicy-name: Drip\r\n\r\n"
+        },
+        {
+          "sleepT": 0.1
+        },
+        {
+          "fill": 1
+        },
+        {
+          "sleepT": 0.4
+        },
+        {
+          "fill": 1
+        },
+        {
+          "sleepT": 0.4
+        },
+        {
+          "fill": 1
+        },
+        {
+          "sleepT": 0.4
+        },
+        {
+          "fill": 1
+        },
+        {
+          "hang": true
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": "Drip",
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    },
+    "note": "Data keeps the idle timer alive, so the 8 s guard wins: headers-only result."
+  },
+  {
+    "name": "status_http20",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/2.0 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "V",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "status_http12",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.2 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "status_http09",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/0.9 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "V",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "status_no_reason",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "V",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "status_no_reason_space",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 \r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "V",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "status_two_digits",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 20 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "status_four_digits",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 2000 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "status_lowercase_http",
+    "routes": {
+      "/stream": [
+        {
+          "text": "http/1.0 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "status_double_space",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0  200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "header_no_colon",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-name Foo\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "header_space_before_colon",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-name : Foo\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "header_tab_value",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-name:\t Tabbed \t\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "V",
+      "name": "Tabbed",
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "header_empty_name",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\n: Foo\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "header_ctl_in_value",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-name: a\u0001b\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "header_del_in_value",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-name: ab\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "header_cr_in_value",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-name: a\rb\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "header_lf_only_line",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-name: a\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "te_and_cl",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "cl_duplicate_differs",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nContent-Length: 50\r\nContent-Length: 60\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "cl_duplicate_same",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nContent-Length: 50\r\nContent-Length: 50\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "cl_invalid",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nContent-Length: abc\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "te_not_chunked_11",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nTransfer-Encoding: identity\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "V",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "te_chunked_http10",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nTransfer-Encoding: chunked\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "text": "19\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';\r\n0\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": "V",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "te_uppercase_chunked",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nTransfer-Encoding: CHUNKED\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "text": "19\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';\r\n0\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": "V",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "te_gzip_chunked",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "text": "19\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';\r\n0\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": "V",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "te_chunked_then_gzip",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked, gzip\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "V",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "chunked_ends_before_meta",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nicy-metaint: 8\r\nicy-name: CE\r\n\r\n"
+        },
+        {
+          "text": "4\r\nAAAA\r\n0\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": "CE",
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "chunked_cut_short",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nicy-metaint: 8\r\nicy-name: CS\r\n\r\n"
+        },
+        {
+          "text": "40\r\nAAAA"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": "CS",
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "chunked_upper_hex",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "text": "0019\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';\r\n0\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": "V",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "chunked_missing_crlf_after_data",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "text": "2\r\nAAXX\r\n"
+        },
+        {
+          "fill": 40
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "cl_extra_bytes_same_write",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nicy-metaint: 8\r\nicy-name: X\r\n\r\nAAAAjunk"
+        }
+      ]
+    },
+    "expect": null,
+    "note": "Bytes after the Content-Length body in the same read are parsed as a new response -> parse error -> null."
+  },
+  {
+    "name": "cl_exact_then_close",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nicy-metaint: 8\r\nicy-name: X\r\n\r\nAAAA"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": "X",
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "cl_extra_bytes_later",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nicy-metaint: 8\r\nicy-name: X\r\n\r\nAAAA"
+        },
+        {
+          "sleep": 400
+        },
+        {
+          "text": "junk"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": "X",
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    },
+    "note": "Junk that arrives in a LATER read is never parsed: the response already ended. 400 ms apart so a busy test machine can't merge the two reads."
+  },
+  {
+    "name": "head_and_body_one_write",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 4\r\n\r\nAAAA\u0001StreamTitle='O';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "O",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "status_100_with_headers",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 100 Continue\r\nX-A: 1\r\n\r\n"
+        },
+        {
+          "text": "HTTP/1.1 200 OK\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": {
+      "title": "V",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "status_101",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 101 Switching\r\nicy-metaint: 8\r\n\r\n"
+        },
+        {
+          "fill": 8
+        },
+        {
+          "metaLen": 1
+        },
+        {
+          "text": "StreamTitle='V';"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "status_204",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 204 No Content\r\nicy-metaint: 8\r\n\r\n"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "status_200_head_only_close",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-metaint: 8\r\nicy-name: Only\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": "Only",
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "partial_head_then_close",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-na"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "status_http30",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/3.0 200 OK\r\nicy-name: a\r\n\r\n"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "status_000",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 000 OK\r\nicy-name: a\r\n\r\n"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "status_reason_ctl_ok",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 O\u0001K\r\nicy-name: a\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": "a",
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "header_8bit_value_latin1",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-name: "
+        },
+        {
+          "hex": "e9ff"
+        },
+        {
+          "text": "\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": "éÿ",
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "header_8bit_name",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nn"
+        },
+        {
+          "hex": "e9"
+        },
+        {
+          "text": ": x\r\nicy-name: a\r\n\r\n"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "header_ws_before_colon_tab",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nicy-name\t: x\r\n\r\n"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "header_leading_ws_first_line",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\n icy-name: x\r\n\r\n"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "header_size_just_under",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nx: {pad16371}\r\nicy-name: a\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": "a",
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    },
+    "note": "Node counts reason + header names + values; 2+1+16371+8+1 = 16383 < 16384."
+  },
+  {
+    "name": "header_size_limit",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.0 200 OK\r\nx: {pad16372}\r\nicy-name: a\r\n\r\n"
+        }
+      ]
+    },
+    "expect": null,
+    "note": "16384 counted header bytes hits Node's default max-http-header-size."
+  },
+  {
+    "name": "te_split_across_headers",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\nTransfer-Encoding: chunked\r\nicy-metaint: 4\r\n\r\n9\r\nAAAA\u0001Stre\r\n0c\r\namTitle='G';\r\n0\r\n\r\n"
+        }
+      ]
+    },
+    "expect": {
+      "title": "G",
+      "name": null,
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "te_identity_with_cl",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nTransfer-Encoding: identity\r\nContent-Length: 4\r\nicy-name: a\r\n\r\nAAAA"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "cl_padded_ok",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nContent-Length:  4 \r\nicy-name: a\r\n\r\nAAAA"
+        }
+      ]
+    },
+    "expect": {
+      "title": null,
+      "name": "a",
+      "homepage": null,
+      "favicon": "{origin}/favicon.ico"
+    }
+  },
+  {
+    "name": "cl_plus_sign",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nContent-Length: +4\r\nicy-name: a\r\n\r\nAAAA"
+        }
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "cl_overflow",
+    "routes": {
+      "/stream": [
+        {
+          "text": "HTTP/1.1 200 OK\r\nContent-Length: 99999999999999999999999\r\nicy-name: a\r\n\r\nAAAA"
+        }
+      ]
+    },
+    "expect": null
+  }
+]
