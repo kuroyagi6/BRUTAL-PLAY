@@ -31,6 +31,9 @@ futures-util = "0.3"
 url = "2"
 percent-encoding = "2"
 log = "0.4"
+# Opens URLs in the system browser (drive consent page, bus external links).
+# shellexecute-on-windows = ShellExecuteW instead of spawning powershell per call.
+open = { version = "5", features = ["shellexecute-on-windows"] }
 # ── end [core] ──
 
 # ── [media] local-media protocol, file reads, cloud mounts ──
@@ -47,7 +50,6 @@ notify = "8"
 # ── end [net] ──
 
 # ── [drive] Google OAuth + Drive ──
-open = { version = "5", features = ["shellexecute-on-windows"] } # consent page in the real browser, via ShellExecuteExW like Electron
 sha2 = "0.11" # PKCE S256 challenge
 base64 = "0.22" # base64url for PKCE verifier/state
 getrandom = "0.3" # OS CSPRNG for PKCE verifier/state
@@ -60,8 +62,6 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 # ── end [remote] ──
 
 # ── [bus] player bus, viz stream, drag session, pop-out windows ──
-# external links → system browser; ShellExecuteW instead of spawning powershell
-open = { version = "5", features = ["shellexecute-on-windows"] }
 # ── end [bus] ──
 
 # ── [ship] updater, bundling ──
