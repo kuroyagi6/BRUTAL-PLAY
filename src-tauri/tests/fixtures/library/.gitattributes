@@ -1,0 +1,4 @@
+# Audio fixtures are byte-exact inputs: never let git rewrite line endings.
+* -text
+*.json text
+*.cjs text
