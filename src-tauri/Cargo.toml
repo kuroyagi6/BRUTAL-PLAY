@@ -1,0 +1,71 @@
+[package]
+name = "brutal"
+version = "0.1.3"
+description = "BRUTAL — a local-first music player"
+authors = ["kuroyagi6"]
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+name = "brutal_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "brutal"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+# Dependencies are grouped by the module (swarm agent) that owns them. Add your
+# crate INSIDE your own section, above its `end` line, so parallel branches
+# never touch the same lines. Crates more than one module needs live in [core].
+[dependencies]
+# ── [core] shared by every module (integrator-owned) ──
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "gzip"] }
+futures-util = "0.3"
+url = "2"
+percent-encoding = "2"
+log = "0.4"
+# ── end [core] ──
+
+# ── [media] local-media protocol, file reads, cloud mounts ──
+mime_guess = "2"
+# ── end [media] ──
+
+# ── [library] dialogs, folder walk, watcher, metadata scan ──
+tauri-plugin-dialog = "2"
+lofty = "0.22"
+notify = "8"
+# ── end [library] ──
+
+# ── [net] allowlisted JSON fetch, ICY radio metadata ──
+# ── end [net] ──
+
+# ── [drive] Google OAuth + Drive ──
+# ── end [drive] ──
+
+# ── [remote] LAN phone remote server ──
+# ── end [remote] ──
+
+# ── [bus] player bus, viz stream, drag session, pop-out windows ──
+# ── end [bus] ──
+
+# ── [ship] updater, bundling ──
+# ── end [ship] ──
+
+[dev-dependencies]
+# ── [dev] test-only crates (any module may add, one line each) ──
+tempfile = "3"
+# ── end [dev] ──
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

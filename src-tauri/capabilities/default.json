@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Every BRUTAL window (the desktop and each popped-out window) gets the event bridge. App commands need no entry here: Tauri allows an app's own commands in all windows.",
+  "windows": ["*"],
+  "permissions": [
+    "core:default"
+  ]
+}
