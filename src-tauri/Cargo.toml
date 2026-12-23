@@ -53,6 +53,8 @@ notify = "8"
 # ── end [remote] ──
 
 # ── [bus] player bus, viz stream, drag session, pop-out windows ──
+# external links → system browser; ShellExecuteW instead of spawning powershell
+open = { version = "5", features = ["shellexecute-on-windows"] }
 # ── end [bus] ──
 
 # ── [ship] updater, bundling ──
