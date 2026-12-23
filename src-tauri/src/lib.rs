@@ -85,6 +85,8 @@ pub fn run() {
             bus::viz_subscribe,
             bus::viz_unsubscribe,
             bus::viz_frame,
+            bus::viz_listen,
+            bus::viz_unlisten,
             bus::dnd_begin,
             bus::dnd_end,
             bus::dnd_request,
