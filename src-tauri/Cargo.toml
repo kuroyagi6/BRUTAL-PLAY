@@ -47,6 +47,13 @@ notify = "8"
 # ── end [net] ──
 
 # ── [drive] Google OAuth + Drive ──
+open = { version = "5", features = ["shellexecute-on-windows"] } # consent page in the real browser, via ShellExecuteExW like Electron
+sha2 = "0.11" # PKCE S256 challenge
+base64 = "0.22" # base64url for PKCE verifier/state
+getrandom = "0.3" # OS CSPRNG for PKCE verifier/state
+# DPAPI (CryptProtectData, CurrentUser scope) for the token store + COM init for
+# ShellExecuteExW. Code paths are #[cfg(windows)]; the crate builds everywhere.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Com"] }
 # ── end [drive] ──
 
 # ── [remote] LAN phone remote server ──
