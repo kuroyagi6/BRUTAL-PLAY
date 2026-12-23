@@ -34,6 +34,9 @@ log = "0.4"
 # Opens URLs in the system browser (drive consent page, bus external links).
 # shellexecute-on-windows = ShellExecuteW instead of spawning powershell per call.
 open = { version = "5", features = ["shellexecute-on-windows"] }
+# Shared by drive (PKCE) and remote (device tokens).
+base64 = "0.22"
+getrandom = "0.3"
 # ── end [core] ──
 
 # ── [media] local-media protocol, file reads, cloud mounts ──
@@ -51,14 +54,16 @@ notify = "8"
 
 # ── [drive] Google OAuth + Drive ──
 sha2 = "0.11" # PKCE S256 challenge
-base64 = "0.22" # base64url for PKCE verifier/state
-getrandom = "0.3" # OS CSPRNG for PKCE verifier/state
 # DPAPI (CryptProtectData, CurrentUser scope) for the token store + COM init for
 # ShellExecuteExW. Code paths are #[cfg(windows)]; the crate builds everywhere.
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Com"] }
 # ── end [drive] ──
 
 # ── [remote] LAN phone remote server ──
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+tokio-util = { version = "0.7", features = ["io"] }
+if-addrs = "0.13"
+qrcode = { version = "0.14", default-features = false }
 # ── end [remote] ──
 
 # ── [bus] player bus, viz stream, drag session, pop-out windows ──
