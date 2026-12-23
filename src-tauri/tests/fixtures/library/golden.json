@@ -1,0 +1,499 @@
+[
+ {
+  "path": "aac_adts.aac",
+  "bitrate": {
+   "num": "31639.953125"
+  },
+  "sampleRate": {
+   "num": "22050"
+  },
+  "codec": "AAC"
+ },
+ {
+  "path": "empty.mp3",
+  "error": "The value of \"position\" is out of range. It must be >= -1 && <= 9007199254740991. Received -32"
+ },
+ {
+  "path": "flac_cover.flac",
+  "title": "Flac Title",
+  "artist": "Flac Artist",
+  "album": "Flac Album",
+  "genre": "Jazz",
+  "bitrate": {
+   "num": "31093.333333333336"
+  },
+  "sampleRate": {
+   "num": "8000"
+  },
+  "codec": "FLAC",
+  "duration": {
+   "num": "0.3"
+  },
+  "cover": {
+   "format": "image/png",
+   "hash": "b084e99bec7bfe44779cb65ea1675e14816f4f530e049e39fff7d03e09c6c1c8",
+   "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEklEQVR4nGP4y8CAFWEXHbQSAPZwP0G2GkFNAAAAAElFTkSuQmCC"
+  },
+  "lyrics": "Line one"
+ },
+ {
+  "path": "junk.flac",
+  "error": "Invalid FLAC preamble"
+ },
+ {
+  "path": "junk.m4a"
+ },
+ {
+  "path": "junk.mp3"
+ },
+ {
+  "path": "junk.ogg",
+  "error": "Invalid Ogg capture pattern"
+ },
+ {
+  "path": "junk.txt",
+  "error": "Failed to determine audio format"
+ },
+ {
+  "path": "junk.wav"
+ },
+ {
+  "path": "junk.wma",
+  "error": "expected asf header; but was not found; got: 78787878-7878-7878-7878-787878787878"
+ },
+ {
+  "path": "m4a_aac_cover.m4a",
+  "title": "M4A Title",
+  "artist": "M4A Artist",
+  "album": "M4A Album",
+  "genre": "Electronic",
+  "bitrate": {
+   "num": "25357.345306580606"
+  },
+  "sampleRate": {
+   "num": "22050"
+  },
+  "codec": "MPEG-4/AAC",
+  "duration": {
+   "num": "0.6464399092970522"
+  },
+  "cover": {
+   "format": "image/jpeg",
+   "hash": "eb0e536a34951e8b2abcf71c63781cbbe665d307271881cddb941ed6a460832c",
+   "data": "/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYxLjE5LjEwMQD/2wBDAAgUFBcUFxsbGxsbGyAeICEhISAgICAhISEkJCQqKiokJCQhISQkKCgqKi4vLisrKisvLzIyMjw8OTlGRkhWVmf/xABMAAEBAAAAAAAAAAAAAAAAAAAABwEBAQAAAAAAAAAAAAAAAAAABQcQAQAAAAAAAAAAAAAAAAAAAAARAQAAAAAAAAAAAAAAAAAAAAD/wAARCAAIAAgDASIAAhEAAxEA/9oADAMBAAIRAxEAPwCOAL+Lf//Z"
+  },
+  "lyrics": "mp4 lyric"
+ },
+ {
+  "path": "m4a_alac.m4a",
+  "title": "ALAC",
+  "artist": "Lossless",
+  "bitrate": {
+   "num": "50293.333333333336"
+  },
+  "sampleRate": {
+   "num": "8000"
+  },
+  "codec": "ALAC",
+  "duration": {
+   "num": "0.3"
+  }
+ },
+ {
+  "path": "m4a_plain.m4a",
+  "title": "T",
+  "artist": "A",
+  "bitrate": {
+   "num": "27022.673709874038"
+  },
+  "sampleRate": {
+   "num": "22050"
+  },
+  "codec": "MPEG-4/AAC",
+  "duration": {
+   "num": "0.44643990929705213"
+  }
+ },
+ {
+  "path": "mp3_cbr_noxing_id3v1.mp3",
+  "bitrate": {
+   "num": "32000"
+  },
+  "sampleRate": {
+   "num": "22050"
+  },
+  "codec": "MPEG 2 Layer 3",
+  "duration": {
+   "num": "0.6530612244897959"
+  }
+ },
+ {
+  "path": "mp3_v23_slash.mp3",
+  "title": "AC/DC Song",
+  "artist": "AC",
+  "album": "Highway",
+  "genre": "Rock",
+  "bitrate": {
+   "num": "32000"
+  },
+  "sampleRate": {
+   "num": "22050"
+  },
+  "codec": "MPEG 2 Layer 3",
+  "duration": {
+   "num": "0.6530612244897959"
+  }
+ },
+ {
+  "path": "mp3_v24_cbr_cover.mp3",
+  "title": "Song Title",
+  "artist": "Artist One",
+  "album": "The Album",
+  "genre": "Rock",
+  "bitrate": {
+   "num": "32000"
+  },
+  "sampleRate": {
+   "num": "22050"
+  },
+  "codec": "MPEG 2 Layer 3",
+  "duration": {
+   "num": "0.6530612244897959"
+  },
+  "cover": {
+   "format": "image/jpeg",
+   "hash": "eb0e536a34951e8b2abcf71c63781cbbe665d307271881cddb941ed6a460832c",
+   "data": "/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYxLjE5LjEwMQD/2wBDAAgUFBcUFxsbGxsbGyAeICEhISAgICAhISEkJCQqKiokJCQhISQkKCgqKi4vLisrKisvLzIyMjw8OTlGRkhWVmf/xABMAAEBAAAAAAAAAAAAAAAAAAAABwEBAQAAAAAAAAAAAAAAAAAABQcQAQAAAAAAAAAAAAAAAAAAAAARAQAAAAAAAAAAAAAAAAAAAAD/wAARCAAIAAgDASIAAhEAAxEA/9oADAMBAAIRAxEAPwCOAL+Lf//Z"
+  }
+ },
+ {
+  "path": "mp3_vbr_noxing.mp3",
+  "bitrate": {
+   "num": "8000"
+  },
+  "sampleRate": {
+   "num": "22050"
+  },
+  "codec": "MPEG 2 Layer 3"
+ },
+ {
+  "path": "mp3_vbr_xing.mp3",
+  "title": "VBR",
+  "artist": "Vee",
+  "bitrate": {
+   "num": "14981.750000000002"
+  },
+  "sampleRate": {
+   "num": "22050"
+  },
+  "codec": "MPEG 2 Layer 3",
+  "duration": {
+   "num": "0.6530612244897959"
+  }
+ },
+ {
+  "path": "ogg_picture.ogg",
+  "artist": "Pic Artist",
+  "bitrate": {
+   "num": "24000"
+  },
+  "sampleRate": {
+   "num": "22050"
+  },
+  "codec": "Vorbis I",
+  "duration": {
+   "num": "0.4"
+  },
+  "cover": {
+   "format": "image/png",
+   "hash": "b084e99bec7bfe44779cb65ea1675e14816f4f530e049e39fff7d03e09c6c1c8",
+   "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEklEQVR4nGP4y8CAFWEXHbQSAPZwP0G2GkFNAAAAAElFTkSuQmCC"
+  },
+  "lyrics": "ogg lyrics"
+ },
+ {
+  "path": "ogg_vorbis.ogg",
+  "title": "Ogg Title",
+  "artist": "Ogg Artist",
+  "album": "Ogg Album",
+  "genre": "Ambient",
+  "bitrate": {
+   "num": "24000"
+  },
+  "sampleRate": {
+   "num": "22050"
+  },
+  "codec": "Vorbis I",
+  "duration": {
+   "num": "0.6"
+  }
+ },
+ {
+  "path": "opus_picture.opus",
+  "genre": "Opus Genre",
+  "bitrate": {
+   "num": "5840"
+  },
+  "sampleRate": {
+   "num": "24000"
+  },
+  "codec": "Opus",
+  "duration": {
+   "num": "0.4"
+  },
+  "cover": {
+   "format": "image/png",
+   "hash": "b084e99bec7bfe44779cb65ea1675e14816f4f530e049e39fff7d03e09c6c1c8",
+   "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEklEQVR4nGP4y8CAFWEXHbQSAPZwP0G2GkFNAAAAAElFTkSuQmCC"
+  }
+ },
+ {
+  "path": "opus_tags.opus",
+  "title": "Opus Title",
+  "artist": "Opus Artist",
+  "bitrate": {
+   "num": "1373.3333333333335"
+  },
+  "sampleRate": {
+   "num": "24000"
+  },
+  "codec": "Opus",
+  "duration": {
+   "num": "0.6"
+  }
+ },
+ {
+  "path": "speex.ogg",
+  "bitrate": {
+   "num": "27800"
+  },
+  "sampleRate": {
+   "num": "16000"
+  },
+  "codec": "Speex 1.2.1",
+  "duration": {
+   "num": "0.5910625"
+  }
+ },
+ {
+  "path": "ten.mp3",
+  "error": "The value of \"position\" is out of range. It must be >= -1 && <= 9007199254740991. Received -22"
+ },
+ {
+  "path": "wav_info.wav",
+  "title": "Wav Title",
+  "artist": "Wav Artist",
+  "album": "Wav Album",
+  "genre": "Blues",
+  "bitrate": {
+   "num": "128000"
+  },
+  "sampleRate": {
+   "num": "8000"
+  },
+  "codec": "PCM",
+  "duration": {
+   "num": "0.3"
+  }
+ },
+ {
+  "path": "wma_cover.wma",
+  "title": "WMA Title",
+  "artist": "WMA Artist",
+  "album": "WMA Album",
+  "genre": "Classical",
+  "bitrate": {
+   "num": "32000"
+  },
+  "codec": "Windows Media Audio V8",
+  "duration": {
+   "num": "0.6000000000000001"
+  }
+ },
+ {
+  "path": "wma_plain.wma",
+  "artist": "WMA Artist",
+  "album": "WMA Album",
+  "genre": "Classical",
+  "bitrate": {
+   "num": "32000"
+  },
+  "codec": "Windows Media Audio V8",
+  "duration": {
+   "num": "0.6000000000000001"
+  }
+ },
+ {
+  "path": "x_adts_id3.aac",
+  "title": "Adts Title",
+  "artist": "Adts Artist",
+  "bitrate": {
+   "num": "31639.953125"
+  },
+  "sampleRate": {
+   "num": "22050"
+  },
+  "codec": "AAC"
+ },
+ {
+  "path": "x_ape.mp3",
+  "title": "Ape Title",
+  "artist": "Ape A",
+  "album": "V1 Album",
+  "genre": "Blues",
+  "bitrate": {
+   "num": "32000"
+  },
+  "sampleRate": {
+   "num": "22050"
+  },
+  "codec": "MPEG 2 Layer 3",
+  "duration": {
+   "num": "0.5746938775510204"
+  },
+  "cover": {
+   "format": "image/jpeg",
+   "hash": "eb0e536a34951e8b2abcf71c63781cbbe665d307271881cddb941ed6a460832c",
+   "data": "/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYxLjE5LjEwMQD/2wBDAAgUFBcUFxsbGxsbGyAeICEhISAgICAhISEkJCQqKiokJCQhISQkKCgqKi4vLisrKisvLzIyMjw8OTlGRkhWVmf/xABMAAEBAAAAAAAAAAAAAAAAAAAABwEBAQAAAAAAAAAAAAAAAAAABQcQAQAAAAAAAAAAAAAAAAAAAAARAQAAAAAAAAAAAAAAAAAAAAD/wAARCAAIAAgDASIAAhEAAxEA/9oADAMBAAIRAxEAPwCOAL+Lf//Z"
+  },
+  "lyrics": "ape lyrics"
+ },
+ {
+  "path": "x_flac_artists.flac",
+  "title": "Lower Key",
+  "artist": "Alpha & Beta",
+  "genre": "Dup, Sub",
+  "bitrate": {
+   "num": "32560"
+  },
+  "sampleRate": {
+   "num": "8000"
+  },
+  "codec": "FLAC",
+  "duration": {
+   "num": "0.3"
+  },
+  "lyrics": "flac lyric"
+ },
+ {
+  "path": "x_id3v1_only.mp3",
+  "title": "Only V1",
+  "artist": "Café",
+  "album": "One",
+  "genre": "Jazz",
+  "bitrate": {
+   "num": "32000"
+  },
+  "sampleRate": {
+   "num": "22050"
+  },
+  "codec": "MPEG 2 Layer 3",
+  "duration": {
+   "num": "0.47020408163265304"
+  }
+ },
+ {
+  "path": "x_id3v22.mp3",
+  "title": "Old Title",
+  "artist": "X/Y",
+  "album": "Old Album",
+  "genre": "Rock, Pop",
+  "bitrate": {
+   "num": "32000"
+  },
+  "sampleRate": {
+   "num": "22050"
+  },
+  "codec": "MPEG 2 Layer 3",
+  "duration": {
+   "num": "0.47020408163265304"
+  },
+  "cover": {
+   "format": "image/jpeg",
+   "hash": "eb0e536a34951e8b2abcf71c63781cbbe665d307271881cddb941ed6a460832c",
+   "data": "/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYxLjE5LjEwMQD/2wBDAAgUFBcUFxsbGxsbGyAeICEhISAgICAhISEkJCQqKiokJCQhISQkKCgqKi4vLisrKisvLzIyMjw8OTlGRkhWVmf/xABMAAEBAAAAAAAAAAAAAAAAAAAABwEBAQAAAAAAAAAAAAAAAAAABQcQAQAAAAAAAAAAAAAAAAAAAAARAQAAAAAAAAAAAAAAAAAAAAD/wAARCAAIAAgDASIAAhEAAxEA/9oADAMBAAIRAxEAPwCOAL+Lf//Z"
+  }
+ },
+ {
+  "path": "x_id3v23_frames.mp3",
+  "title": "Ünïcode Title",
+  "artist": "First",
+  "album": "Album é",
+  "genre": "Pop, Remix, Custom",
+  "bitrate": {
+   "num": "32000"
+  },
+  "sampleRate": {
+   "num": "22050"
+  },
+  "codec": "MPEG 2 Layer 3",
+  "duration": {
+   "num": "0.47020408163265304"
+  },
+  "cover": {
+   "format": "image/jpeg",
+   "hash": "eb0e536a34951e8b2abcf71c63781cbbe665d307271881cddb941ed6a460832c",
+   "data": "/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYxLjE5LjEwMQD/2wBDAAgUFBcUFxsbGxsbGyAeICEhISAgICAhISEkJCQqKiokJCQhISQkKCgqKi4vLisrKisvLzIyMjw8OTlGRkhWVmf/xABMAAEBAAAAAAAAAAAAAAAAAAAABwEBAQAAAAAAAAAAAAAAAAAABQcQAQAAAAAAAAAAAAAAAAAAAAARAQAAAAAAAAAAAAAAAAAAAAD/wAARCAAIAAgDASIAAhEAAxEA/9oADAMBAAIRAxEAPwCOAL+Lf//Z"
+  },
+  "lyrics": "Hello"
+ },
+ {
+  "path": "x_id3v24_multi.mp3",
+  "title": "B",
+  "artist": "One",
+  "album": "䈀椀最",
+  "genre": ", Style One",
+  "bitrate": {
+   "num": "32000"
+  },
+  "sampleRate": {
+   "num": "22050"
+  },
+  "codec": "MPEG 2 Layer 3",
+  "duration": {
+   "num": "0.47020408163265304"
+  },
+  "cover": {
+   "format": "image/png",
+   "hash": "b084e99bec7bfe44779cb65ea1675e14816f4f530e049e39fff7d03e09c6c1c8",
+   "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEklEQVR4nGP4y8CAFWEXHbQSAPZwP0G2GkFNAAAAAElFTkSuQmCC"
+  }
+ },
+ {
+  "path": "x_m4a_extra.m4a",
+  "title": "T",
+  "artist": "A",
+  "genre": "Rock",
+  "bitrate": {
+   "num": "27022.673709874038"
+  },
+  "sampleRate": {
+   "num": "22050"
+  },
+  "codec": "MPEG-4/AAC",
+  "duration": {
+   "num": "0.44643990929705213"
+  },
+  "cover": {
+   "format": "image/png",
+   "hash": "b084e99bec7bfe44779cb65ea1675e14816f4f530e049e39fff7d03e09c6c1c8",
+   "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEklEQVR4nGP4y8CAFWEXHbQSAPZwP0G2GkFNAAAAAElFTkSuQmCC"
+  }
+ },
+ {
+  "path": "x_wav_id3.wav",
+  "title": "Id3 In Wav",
+  "artist": "Info Artist",
+  "genre": "Soul",
+  "bitrate": {
+   "num": "128000"
+  },
+  "sampleRate": {
+   "num": "8000"
+  },
+  "codec": "PCM",
+  "duration": {
+   "num": "0.3"
+  }
+ }
+]
