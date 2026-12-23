@@ -2,6 +2,7 @@ import React from 'react';
 import { Play, Pause, Volume2, VolumeX, Maximize, Film, SkipBack, SkipForward } from 'lucide-react';
 import type { VideoItem } from '../types';
 import { formatTime } from '../utils/format';
+import { playableUrl } from '../platform/mediaUrl';
 
 // The video player window. Owns a single <video> element that STREAMS the file
 // from disk over local-media:// (which serves Range requests, so scrubbing works
@@ -132,7 +133,7 @@ export const VideoPlayerWindow: React.FC<VideoPlayerWindowProps> = ({
         <video
           key={video.id}
           ref={videoRef}
-          src={video.url}
+          src={playableUrl(video.url)}
           className="max-w-full max-h-full"
           onClick={togglePlay}
           onDoubleClick={toggleFullscreen}
