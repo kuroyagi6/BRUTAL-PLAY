@@ -1,5 +1,5 @@
 import React from 'react';
-import { FolderOpen, Music, RotateCcw, Settings, Image as ImageIcon, Pin, PinOff, Trash2, ListMusic, Film, Radio, Youtube, User, Disc, FolderPen } from 'lucide-react';
+import { FolderOpen, Music, RotateCcw, Settings, Image as ImageIcon, Pin, PinOff, Trash2, ListMusic, Film, Radio, Youtube, User, Disc, FolderPen, Sparkles } from 'lucide-react';
 import type { Lang } from '../i18n/strings';
 import type { MenuActions, MenuItem, MenuTarget } from './types';
 
@@ -42,6 +42,8 @@ const MENU_BUILDERS: { [K in MenuTarget['kind']]: Builder<K> } = {
     { kind: 'action', id: 'import-video-folder', labelKey: 'menu.importVideoFolder', icon: Film, onSelect: a.importVideoFolder },
     SEP,
     { kind: 'action', id: 'new-playlist', labelKey: 'menu.newPlaylist', icon: ListMusic, onSelect: a.newPlaylist },
+    SEP,
+    { kind: 'action', id: 'auto-mix', labelKey: 'menu.autoMix', icon: Sparkles, onSelect: a.autoMix },
     // NEW_STATION only when the experimental radio layer is toggled on.
     ...(target.stationsEnabled
       ? ([

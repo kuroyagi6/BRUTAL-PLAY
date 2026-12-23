@@ -391,7 +391,7 @@ export default function App() {
   const {
     openFolders, folderWinId, openFolder, closeFolder, deleteFolderFromLibrary,
     openPlaylists, playlistWinId, openPlaylist, closePlaylist,
-    handleNewPlaylist, handleDropTrackOnPlaylist, resetExplorerWindows,
+    handleNewPlaylist, handleAutoMix, handleDropTrackOnPlaylist, resetExplorerWindows,
   } = useExplorerWindows({
     setWinState,
     playlist, removeTrack, desktopFolders, selectedFolder, setSelectedFolder, setView,
@@ -596,6 +596,7 @@ export default function App() {
     importFiles: () => handleImport('files'),
     importVideoFolder: () => handleImportVideo(),
     newPlaylist: handleNewPlaylist,
+    autoMix: handleAutoMix,
     newStation: () => setStationAddOpen(true),
     newYouTube: () => setYoutubeAddOpen(true),
     resetLayout: handleResetLayout,

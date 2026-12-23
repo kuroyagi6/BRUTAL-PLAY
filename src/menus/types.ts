@@ -55,6 +55,8 @@ export interface MenuActions {
   importFiles: () => void;
   importVideoFolder: () => void;
   newPlaylist: () => void;
+  /** Generate a coherent playlist from the library in one click (AUTO_MIX). */
+  autoMix: () => void;
   newStation: () => void;
   newYouTube: () => void;
   resetLayout: () => void;

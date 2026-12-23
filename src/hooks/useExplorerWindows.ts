@@ -4,6 +4,7 @@ import type { FolderEntry } from '../library/folderTree';
 import { samePath, dirOf, isUnder } from '../library/folderTree';
 import type { View } from '../components/LibraryView';
 import type { WinRuntime } from './useWindowManager';
+import { buildAutoMix } from '../library/autoPlaylist';
 
 interface ExplorerDeps {
   /** From useWindowManager — dynamic windows register/unregister through it. */
@@ -17,7 +18,7 @@ interface ExplorerDeps {
   setView: React.Dispatch<React.SetStateAction<View>>;
   // Playlist side.
   userPlaylists: Playlist[];
-  createPlaylist: (name: string) => Promise<string>;
+  createPlaylist: (name: string, trackIds?: string[]) => Promise<string>;
   addTrackToPlaylist: (playlistId: string, trackId: string) => Promise<void>;
 }
 
@@ -100,6 +101,16 @@ export function useExplorerWindows(deps: ExplorerDeps) {
     openPlaylist(id);
   };
 
+  // AUTO_MIX: generate a coherent playlist from the whole library in one click
+  // (see library/autoPlaylist). The tracks are written with the create itself, so
+  // the new playlist opens already full. A no-op on an empty library.
+  const handleAutoMix = async () => {
+    const mix = buildAutoMix(playlist);
+    if (!mix || mix.trackIds.length === 0) return;
+    const id = await createPlaylist(mix.name, mix.trackIds);
+    openPlaylist(id);
+  };
+
   // Drop a track from a folder window onto a desktop playlist icon.
   const handleDropTrackOnPlaylist = (playlistId: string, trackId: string) => {
     addTrackToPlaylist(playlistId, trackId);
@@ -130,6 +141,7 @@ export function useExplorerWindows(deps: ExplorerDeps) {
     openPlaylist,
     closePlaylist,
     handleNewPlaylist,
+    handleAutoMix,
     handleDropTrackOnPlaylist,
     resetExplorerWindows,
   };

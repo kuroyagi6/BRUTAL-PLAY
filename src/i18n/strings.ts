@@ -27,6 +27,7 @@ export const STRINGS: Record<string, Entry> = {
   'menu.importVideoFolder': { en: 'IMPORT_VIDEO_FOLDER', ru: 'ИМПОРТ ВИДЕО ПАПКИ' },
   'menu.addFiles': { en: 'ADD_FILES', ru: 'ДОБАВИТЬ ФАЙЛЫ' },
   'menu.newPlaylist': { en: 'NEW_PLAYLIST', ru: 'НОВЫЙ ПЛЕЙЛИСТ' },
+  'menu.autoMix': { en: 'AUTO_MIX', ru: 'АВТО МИКС' },
   'menu.newStation': { en: 'NEW_STATION', ru: 'НОВАЯ СТАНЦИЯ' },
   'menu.newYouTube': { en: 'NEW_YOUTUBE', ru: 'НОВЫЙ YOUTUBE' },
   'menu.resetLayout': { en: 'RESET_LAYOUT', ru: 'СБРОС МАКЕТА' },

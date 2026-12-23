@@ -146,7 +146,7 @@ export interface MediaLibrary {
   removeTrack: (id: string) => Promise<void>;
   removeDuplicates: (currentId: string | null) => Promise<number>;
   updateTrackDetails: (id: string, updates: Partial<Track>) => Promise<void>;
-  createPlaylist: (name: string) => Promise<string>;
+  createPlaylist: (name: string, trackIds?: string[]) => Promise<string>;
   renamePlaylist: (playlistId: string, name: string) => Promise<void>;
   addTrackToPlaylist: (playlistId: string, trackId: string) => Promise<void>;
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;
@@ -476,8 +476,14 @@ export function useMediaLibrary(): MediaLibrary {
 
   // Returns the new playlist's id so callers (the desktop "+" tile) can open its
   // window immediately. Existing callers that ignore the return are unaffected.
-  const createPlaylist = async (name: string): Promise<string> => {
-    const newPlaylist: Playlist = { id: makeId(), name, trackIds: [], createdAt: Date.now() };
+  const createPlaylist = async (name: string, trackIds: string[] = []): Promise<string> => {
+    // Seeding with tracks writes them in the SAME row as the create, so callers
+    // (the AUTO_MIX generator) never have to follow up with addTrackToPlaylist —
+    // which reads lagging React state and would no-op against a just-created
+    // playlist. De-duped and filtered to ids that actually exist in the library.
+    const live = new Set(playlist.map((t) => t.id));
+    const seeded = [...new Set(trackIds)].filter((id) => live.has(id));
+    const newPlaylist: Playlist = { id: makeId(), name, trackIds: seeded, createdAt: Date.now() };
     await dbService.savePlaylist(newPlaylist);
     setUserPlaylists((prev) => [...prev, newPlaylist]);
     return newPlaylist.id;
