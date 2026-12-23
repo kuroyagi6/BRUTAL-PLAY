@@ -37,6 +37,8 @@ open = { version = "5", features = ["shellexecute-on-windows"] }
 # Shared by drive (PKCE) and remote (device tokens).
 base64 = "0.22"
 getrandom = "0.3"
+# Shared by library (cover hashes) and drive (PKCE).
+sha2 = "0.11"
 # ── end [core] ──
 
 # ── [media] local-media protocol, file reads, cloud mounts ──
@@ -47,7 +49,6 @@ mime_guess = "2"
 tauri-plugin-dialog = "2"
 lofty = "0.22"
 notify = "8"
-sha2 = "0.11"
 # ── end [library] ──
 
 # ── [net] allowlisted JSON fetch, ICY radio metadata ──
@@ -58,7 +59,6 @@ webpki-roots = "1"
 # ── end [net] ──
 
 # ── [drive] Google OAuth + Drive ──
-sha2 = "0.11" # PKCE S256 challenge
 # DPAPI (CryptProtectData, CurrentUser scope) for the token store + COM init for
 # ShellExecuteExW. Code paths are #[cfg(windows)]; the crate builds everywhere.
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Com"] }
