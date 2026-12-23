@@ -24,6 +24,11 @@ pub mod update; // electron/autoUpdate.cjs
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     // ── [ship] extra plugins go here ──
+    // Driven from Rust by update.rs only; no JS permission is granted for
+    // either plugin's own commands.
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
     // ── end [ship] ──
     let builder = media::register_protocol(builder);
 
