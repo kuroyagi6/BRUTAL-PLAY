@@ -14,6 +14,7 @@ import { formatSize, formatTime } from '../utils/format';
 import { FONT_PRESETS } from '../theme/fontPresets';
 import { Lang } from '../i18n/strings';
 import { usePlayer } from '../player/PlayerContext';
+import { BackupSection } from '../backup/BackupSection';
 
 const LANG_OPTIONS: { id: Lang; label: string }[] = [
   { id: 'ru', label: 'РУССКИЙ' },
@@ -1104,6 +1105,8 @@ export function SettingsView({
               ADD_FOLDER // ДОБАВИТЬ ПАПКУ
             </button>
           </div>
+
+          <BackupSection />
 
           {/* SYSTEM — spans the full width below both columns. Its buttons wipe
               the library / reset settings, and a red destructive control must
