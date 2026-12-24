@@ -68,6 +68,8 @@ interface VisualizerProps {
   /** Fallback spectrum source when there's no local analyser. */
   frames?: VisualizerFrames | null;
   onTogglePlay?: () => void;
+  /** Pure backdrop: no hint text, no click-to-play, no pointer cursor (STAGE). */
+  quiet?: boolean;
 }
 
 // 60fps. The envelope follower in BandSmoother is tuned per-frame, and at 30 the
@@ -104,7 +106,7 @@ function mixHex(a: string, b: string, t: number): string {
   return `rgb(${Math.round(ar + (br - ar) * k)}, ${Math.round(ag + (bg - ag) * k)}, ${Math.round(ab + (bb - ab) * k)})`;
 }
 
-export const Visualizer = React.memo(({ isPlaying, mode, analyser, frames = null, onTogglePlay }: VisualizerProps) => {
+export const Visualizer = React.memo(({ isPlaying, mode, analyser, frames = null, onTogglePlay, quiet = false }: VisualizerProps) => {
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
   const requestRef = React.useRef<number>(0);
   const colorsRef = React.useRef({ neon: '#00FF00', white: '#FFFFFF' });
@@ -714,21 +716,21 @@ export const Visualizer = React.memo(({ isPlaying, mode, analyser, frames = null
 
   return (
     <div
-      className="w-full h-full relative overflow-hidden bg-brutal-black cursor-pointer group/viz"
-      onClick={onTogglePlay}
+      className={`w-full h-full relative overflow-hidden bg-brutal-black ${quiet ? 'pointer-events-none' : 'cursor-pointer group/viz'}`}
+      onClick={quiet ? undefined : onTogglePlay}
     >
       <canvas
         ref={canvasRef}
         className="w-full h-full block"
       />
-      {!isPlaying && (
+      {!quiet && !isPlaying && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
           <div className="font-mono text-[10px] text-brutal-white/20 uppercase tracking-[0.5em] group-hover/viz:text-brutal-neon transition-colors">
             STANDBY_MODE // CLICK_TO_PLAY
           </div>
         </div>
       )}
-      {isPlaying && (
+      {!quiet && isPlaying && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-0 group-hover/viz:opacity-100 transition-opacity">
           <div className="font-mono text-[10px] text-brutal-neon uppercase tracking-[0.5em]">
             CLICK_TO_PAUSE

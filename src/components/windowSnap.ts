@@ -17,6 +17,14 @@ export type SnapZone =
 /** What a drag-to-edge gesture can resolve to: a tile, a full maximize, or none. */
 export type EdgeTarget = SnapZone | 'maximize';
 
+/**
+ * Height (layout px) kept clear at the bottom of the desktop for the floating
+ * dock: maximized and snapped windows stop above it, while the wallpaper still
+ * runs underneath. The dock is ~53px tall plus an 8px gap; this leaves a small
+ * margin over that.
+ */
+export const DOCK_RESERVE = 68;
+
 export interface Rect {
   x: number;
   y: number;

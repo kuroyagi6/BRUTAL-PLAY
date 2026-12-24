@@ -2,7 +2,7 @@ import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { ChevronDown, Maximize2, Minimize2, Power, ExternalLink } from 'lucide-react';
-import { rectForTarget, edgeTargetFromPoint, type SnapZone, type EdgeTarget } from './windowSnap';
+import { rectForTarget, edgeTargetFromPoint, DOCK_RESERVE, type SnapZone, type EdgeTarget } from './windowSnap';
 
 /** Imperative handle so App can drive the focused window from a keybind. */
 export interface BrutalWindowHandle {
@@ -29,6 +29,9 @@ interface BrutalWindowProps {
   defaultMaximized?: boolean;
   zIndex: number;
   onFocus?: () => void;
+  /** The window the user is working in. Only it gets the heavy frame + shadow;
+   *  the rest drop to a thin line so the focused one leads. */
+  focused?: boolean;
   minWidth?: number;
   minHeight?: number;
   dragConstraints?: React.RefObject<Element>;
@@ -53,6 +56,7 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
   defaultMaximized = false,
   zIndex,
   onFocus,
+  focused,
   minWidth = 240,
   minHeight = 180,
   onInteractionStart,
@@ -185,7 +189,7 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
       if (target !== dropTarget) {
         dropTarget = target;
         if (parent && target) {
-          setSnapPreview({ target, rect: rectForTarget(target, parent.clientWidth, parent.clientHeight) });
+          setSnapPreview({ target, rect: rectForTarget(target, parent.clientWidth, Math.max(0, parent.clientHeight - DOCK_RESERVE)) });
         } else {
           setSnapPreview(null);
         }
@@ -331,7 +335,8 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
   const desktopSize = () => {
     const parent = containerRef.current?.offsetParent as HTMLElement | null;
     if (!parent) return null;
-    return { W: parent.clientWidth, H: parent.clientHeight };
+    // Tiles stop above the floating dock (see DOCK_RESERVE).
+    return { W: parent.clientWidth, H: Math.max(0, parent.clientHeight - DOCK_RESERVE) };
   };
 
   // Snap to a half/quadrant. Un-maximizes and moves+resizes to the exact tile;
@@ -380,7 +385,7 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
         top: 0,
         left: 0,
         width: isMaximized ? '100%' : size.width,
-        height: isMaximized ? '100%' : size.height,
+        height: isMaximized ? `calc(100% - ${DOCK_RESERVE}px)` : size.height,
         // Restore animates back to where the window was last dragged to, not to
         // initialPos — posRef is the single source of truth for position.
         transform: isMaximized ? 'none' : `translate3d(${posRef.current.x}px, ${posRef.current.y}px, 0)`,
@@ -395,10 +400,12 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
           ? `width ${ZOOM_MS}ms cubic-bezier(0.2, 0, 0, 1), height ${ZOOM_MS}ms cubic-bezier(0.2, 0, 0, 1), transform ${ZOOM_MS}ms cubic-bezier(0.2, 0, 0, 1)`
           : 'none',
       }}
-      className={`brutal-card p-0 flex flex-col overflow-hidden pointer-events-auto ${
+      className={`bg-brutal-black flex flex-col overflow-hidden pointer-events-auto ${
         isMaximized
           ? 'shadow-none border-0'
-          : 'shadow-[12px_12px_0px_0px_var(--brutal-shadow-color)] border-4 border-brutal-white'
+          : focused
+            ? 'shadow-[8px_8px_0px_0px_rgba(0,0,0,0.85)] border-[3px] border-brutal-white'
+            : 'shadow-none border border-brutal-white/25'
       }`}
     >
       {/* Drag-to-edge snap preview — a ghost of the target zone, rendered into the
@@ -421,7 +428,11 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
       {/* Module faceplate — drag handle. Screw dots + an LED sell "rack unit"
           rather than an OS titlebar; the controls are stow / solo / eject. */}
       <div
-        className={`bg-brutal-white text-brutal-black border-b-4 border-brutal-black p-2 flex items-center justify-between select-none shrink-0 ${
+        className={`${
+          focused
+            ? 'bg-brutal-white text-brutal-black border-b-[3px] border-brutal-black'
+            : 'bg-brutal-black text-brutal-white/55 border-b border-brutal-white/20'
+        } p-2 flex items-center justify-between select-none shrink-0 ${
           isMaximized ? 'cursor-default' : 'cursor-move'
         }`}
         onPointerDown={(e) => {
@@ -433,11 +444,11 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
         <div className="flex items-center gap-2 overflow-hidden">
           {/* faceplate screw */}
           <span className="w-1.5 h-1.5 rounded-full bg-brutal-black/30 shrink-0 hidden sm:block" aria-hidden />
-          <div className="bg-brutal-black text-brutal-white p-1">
+          <div className={focused ? 'bg-brutal-black text-brutal-white p-1' : 'p-1'}>
             {React.cloneElement(icon as React.ReactElement, { size: 14 })}
           </div>
           {/* power LED — lit while the module is showing */}
-          <span className="w-1.5 h-1.5 rounded-full bg-brutal-neon shrink-0" aria-hidden />
+          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${focused ? 'bg-brutal-neon' : 'bg-brutal-white/20'}`} aria-hidden />
           <span className="font-display text-sm uppercase truncate tracking-tight">{title}</span>
         </div>
 

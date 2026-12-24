@@ -1,6 +1,6 @@
 ﻿import React from 'react';
 import { motion } from 'motion/react';
-import { Music, Volume2, Trash2, Disc, User, ListMusic, ChevronLeft, Zap, List, Bookmark, Plus, Unplug, Pin, PinOff } from 'lucide-react';
+import { Music, Play, Trash2, Disc, User, ListMusic, ChevronLeft, Zap, List, Bookmark, Plus, Unplug, Pin, PinOff } from 'lucide-react';
 import type { Track, Playlist } from '../types';
 import { formatTime } from '../utils/format';
 import { useI18n } from '../i18n/LanguageContext';
@@ -17,6 +17,78 @@ import { useElementWidth } from '../hooks/useElementWidth';
 import { LibraryControls } from './LibraryControls';
 
 export type View = 'songs' | 'albums' | 'artists' | 'genres' | 'playlists' | 'album-detail' | 'artist-detail' | 'genre-detail' | 'playlist-detail' | 'folder-detail';
+/** Row look shared by every list in the library: hairline-divided rows, no
+ *  per-row boxes or shadows. Only the playing row is filled with the accent. */
+const rowClass = (current: boolean, offline = false) =>
+  `cursor-pointer flex items-center gap-3 group border-b border-brutal-white/[0.07] transition-colors ${
+    offline ? 'opacity-45 ' : ''
+  }${current ? 'bg-brutal-neon text-[var(--brutal-on-accent)]' : 'hover:bg-brutal-white/5'}`;
+
+/** Grid tile frame: a thin line; the playing tile gets a thick accent outline. */
+const tileClass = (current = false, offline = false) =>
+  `cursor-pointer overflow-hidden aspect-square relative group grid-tile border transition-colors ${
+    offline ? 'opacity-40 ' : ''
+  }${current ? 'border-brutal-neon outline outline-[3px] outline-brutal-neon' : 'border-brutal-white/15 hover:border-brutal-white'}`;
+
+/** Which field an alphabetical sort groups by, for the giant letter dividers.
+ *  Non-alphabetical orders (incoming order, duration) get no dividers. */
+function sectionKeyFor(mode: LibrarySortMode): ((t: Track) => string) | null {
+  switch (mode) {
+    case 'A-Z': case 'Z-A': return (t) => t.name;
+    case 'ARTIST': return (t) => t.artist;
+    case 'ALBUM': return (t) => t.album;
+    default: return null;
+  }
+}
+
+/** The divider letter for a sort key: its first letter without accents
+ *  ("É" → "E"), any other script's letter as-is, and "#" for digits/symbols. */
+function sectionLetter(key: string): string {
+  const ch = (key || '').trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').charAt(0).toUpperCase();
+  return /\p{L}/u.test(ch) ? ch : '#';
+}
+
+/** Poster-style now-playing column beside the ledger. CSS shows it only when
+ *  the library is very wide (see .ledger-panel in index.css). */
+function NowPlayingPanel() {
+  const { currentTrack, progress, duration, isPlaying } = usePlayer();
+  const { t } = useI18n();
+  const ratio = duration > 0 ? Math.min(1, Math.max(0, progress / duration)) : 0;
+  return (
+    <aside className="ledger-panel flex-col gap-3 pl-4 ml-2 border-l-[3px] border-brutal-white min-h-0 overflow-hidden">
+      <div className="text-[10px] uppercase tracking-[0.15em] text-brutal-white/50 pt-1.5">
+        {isPlaying ? t('np.playing') : t('np.paused')}
+      </div>
+      {currentTrack ? (
+        <>
+          <div className="w-full aspect-square bg-brutal-white/5 overflow-hidden shrink-0 flex items-center justify-center">
+            {currentTrack.coverUrl ? (
+              <img src={currentTrack.coverUrl} className="w-full h-full object-cover" alt="" referrerPolicy="no-referrer" decoding="async" />
+            ) : (
+              <Disc size={48} className="opacity-20" />
+            )}
+          </div>
+          <p className="font-display text-2xl uppercase leading-[0.95] break-words line-clamp-4">{currentTrack.name}</p>
+          <p className="text-sm text-brutal-white/65 -mt-1 line-clamp-2">
+            {currentTrack.artist}{currentTrack.album ? ` · ${currentTrack.album}` : ''}
+          </p>
+          <div className="mt-auto pb-4">
+            <div className="h-1 bg-brutal-white/15">
+              <div className="h-full bg-brutal-neon" style={{ width: `${ratio * 100}%` }} />
+            </div>
+            <div className="flex justify-between font-mono text-[11px] text-brutal-white/50 mt-1.5">
+              <span>{formatTime(progress)}</span>
+              <span>{duration > 0 ? formatTime(duration) : '-:--'}</span>
+            </div>
+          </div>
+        </>
+      ) : (
+        <p className="font-display text-xl uppercase text-brutal-white/20 leading-tight">{t('np.none')}</p>
+      )}
+    </aside>
+  );
+}
+
 export type LibraryViewMode = 'DEFAULT' | 'COMPACT' | 'TECHNICAL' | 'GRID';
 // Re-exported so existing importers (App.tsx) keep their `from './LibraryView'`.
 export type { LibrarySortMode };
@@ -208,29 +280,31 @@ export function LibraryView({
       return (
         <div className="flex items-center justify-between mb-4 relative">
           <div className="flex items-center gap-4">
-            <button onClick={() => setView(backView)} className="brutal-btn p-2">
-              <ChevronLeft size={20} />
+            <button onClick={() => setView(backView)} className="p-1.5 border border-brutal-white/25 hover:border-brutal-white transition-colors">
+              <ChevronLeft size={18} />
             </button>
-            <h3 className={`text-2xl font-display uppercase text-brutal-white truncate ${roomy ? 'max-w-[420px]' : 'max-w-[150px]'}`}>
+            <h3 className={`text-xl font-display uppercase text-brutal-white truncate ${roomy ? 'max-w-[420px]' : 'max-w-[150px]'}`}>
               {titleText}
             </h3>
+            <span className="font-mono text-xs text-brutal-white/45 shrink-0">{filteredTracks.length}</span>
             {pinnable && (
               <button
                 onClick={() => onTogglePin?.('album', titleText)}
                 title={albumPinned ? 'Remove this album from the desktop' : 'Pin this album to the desktop as a wirable icon'}
-                className={`p-1 flex items-center justify-center border-2 transition-colors ${
+                className={`p-1 flex items-center justify-center border transition-colors ${
                   albumPinned
-                    ? 'bg-brutal-neon text-brutal-black border-brutal-black'
-                    : 'border-brutal-white/20 hover:border-brutal-neon'
+                    ? 'bg-brutal-white text-brutal-black border-brutal-white'
+                    : 'border-brutal-white/25 hover:border-brutal-white'
                 }`}
               >
                 {albumPinned ? <PinOff size={14} /> : <Pin size={14} />}
               </button>
             )}
-            {/* The artist page is one designed layout, not a browse list, so it
-                ignores the view modes — hide the control there rather than
-                leave a button that visibly does nothing. SORT still applies. */}
-            <LibraryControls
+          </div>
+          {/* The artist page is one designed layout, not a browse list, so it
+              ignores the view modes — hide the control there rather than
+              leave a button that visibly does nothing. SORT still applies. */}
+          <LibraryControls
               roomy={roomy}
               hideView={view === 'artist-detail'}
               libraryViewMode={libraryViewMode}
@@ -246,19 +320,19 @@ export function LibraryView({
               showRatingMenu={showRatingMenu}
               setShowRatingMenu={setShowRatingMenu}
             />
-          </div>
-          <span className="font-mono text-[10px] bg-brutal-white text-brutal-black px-2 py-1">
-            {filteredTracks.length} {t('u.tracks')}
-          </span>
         </div>
       );
     }
     return (
       <div className="flex items-center justify-between mb-4 relative">
-        <div className={`flex items-center ${roomy ? 'gap-4' : 'gap-2'}`}>
-          <h3 className="text-3xl font-display uppercase text-brutal-white">
+        <div className="flex items-baseline gap-3 min-w-0">
+          <h3 className="text-2xl font-display uppercase text-brutal-white truncate">
             {view === 'songs' ? t('lib.allSongs') : view === 'albums' ? t('lib.albums') : view === 'artists' ? t('lib.artists') : view === 'genres' ? t('lib.genres') : t('lib.playlists')}
           </h3>
+          <span className="font-mono text-xs text-brutal-white/45 shrink-0">
+            {view === 'songs' ? playlist.length : view === 'albums' ? albums.length : view === 'artists' ? artists.length : view === 'genres' ? genres.length : userPlaylists.length}
+          </span>
+        </div>
           <LibraryControls
             roomy={roomy}
             libraryViewMode={libraryViewMode}
@@ -274,10 +348,6 @@ export function LibraryView({
             showRatingMenu={showRatingMenu}
             setShowRatingMenu={setShowRatingMenu}
           />
-        </div>
-        <span className="font-mono text-xs bg-brutal-white text-brutal-black px-2 py-1">
-          {view === 'songs' ? playlist.length : view === 'albums' ? albums.length : view === 'artists' ? artists.length : view === 'genres' ? genres.length : userPlaylists.length} {t('u.items')}
-        </span>
       </div>
     );
   };
@@ -297,17 +367,17 @@ export function LibraryView({
                     setSelectedAlbum(album);
                     setView('album-detail');
                   }}
-                  className="brutal-card p-0 cursor-pointer overflow-hidden border-2 aspect-square relative group border-brutal-white grid-tile transition-transform duration-150 hover:scale-105 hover:rotate-1"
+                  className={tileClass()}
                 >
                   {firstCover ? (
-                    <img src={firstCover} className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all" alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
+                    <img src={firstCover} className="w-full h-full object-cover" alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center bg-brutal-white/5">
                       <Disc size={32} className="opacity-20" />
                     </div>
                   )}
-                  <div className="absolute bottom-0 left-0 right-0 bg-brutal-black/80 p-2 border-t-2 border-brutal-white/20">
-                    <p className="font-display text-[10px] uppercase truncate text-brutal-white group-hover:text-brutal-neon transition-colors">
+                  <div className="absolute bottom-0 left-0 right-0 bg-brutal-black/85 px-2 py-1.5">
+                    <p className="text-xs font-medium truncate text-brutal-white">
                       {album}
                     </p>
                   </div>
@@ -319,7 +389,7 @@ export function LibraryView({
       }
 
       return (
-        <div className="cv-list space-y-2 overflow-y-auto pr-2 h-full custom-scrollbar pb-4">
+        <div className="cv-list overflow-y-auto pr-2 h-full custom-scrollbar pb-4">
           {albums.map((album) => {
             const albumTracks = (tracksByAlbum.get(album) ?? []);
             const firstCover = thumbFor(albumTracks.find(t => t.coverUrl));
@@ -332,10 +402,10 @@ export function LibraryView({
                     setSelectedAlbum(album);
                     setView('album-detail');
                   }}
-                  className="px-3 py-1 cursor-pointer border-l-4 border-brutal-white/20 hover:border-brutal-neon hover:bg-brutal-white/5 transition-all flex items-center justify-between group"
+                  className={`${rowClass(false)} px-2 py-1.5 justify-between`}
                 >
-                  <p className="font-bold uppercase truncate text-sm flex-1">{album}</p>
-                  <span className="font-mono text-[10px] opacity-40">{albumTracks.length} {t('u.trk')}</span>
+                  <p className="truncate text-sm flex-1">{album}</p>
+                  <span className="font-mono text-xs opacity-50">{albumTracks.length} {t('u.trk')}</span>
                 </div>
               );
             }
@@ -348,7 +418,7 @@ export function LibraryView({
                     setSelectedAlbum(album);
                     setView('album-detail');
                   }}
-                  className="p-2 cursor-pointer border-2 border-brutal-white/10 hover:border-brutal-neon hover:bg-brutal-white/5 font-mono text-[10px] transition-all group"
+                  className={`${rowClass(false)} px-2 py-1.5 text-xs !flex-col !items-stretch !gap-0.5`}
                 >
                   <div className="flex justify-between items-center">
                     <span className="font-bold truncate">{(album as string).toUpperCase()}</span>
@@ -368,21 +438,21 @@ export function LibraryView({
                   setSelectedAlbum(album);
                   setView('album-detail');
                 }}
-                className="brutal-card p-3 cursor-pointer transition-all flex items-center gap-4 group hover:bg-brutal-white/5 hover:translate-x-[5px] border-brutal-white"
+                className={`${rowClass(false)} px-2 py-1.5`}
               >
-                <div className="w-12 h-12 flex items-center justify-center border-2 border-brutal-white overflow-hidden flex-shrink-0">
+                <div className="w-9 h-9 flex items-center justify-center bg-brutal-white/5 overflow-hidden flex-shrink-0">
                   {firstCover ? (
-                    <img src={firstCover} className="w-full h-full object-cover grayscale group-hover:grayscale-0" alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
+                    <img src={firstCover} className="w-full h-full object-cover" alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
                   ) : (
                     <Disc size={24} className="opacity-20" />
                   )}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="font-bold uppercase truncate text-lg leading-tight group-hover:text-brutal-neon transition-colors">
+                  <p className="truncate text-sm leading-tight">
                     {album}
                   </p>
-                  <p className="font-mono text-[10px] uppercase opacity-60">
-                    {albumTracks.length} {t('u.tracks')} // {albumTracks[0]?.artist}
+                  <p className="truncate text-xs opacity-60 mt-0.5">
+                    {albumTracks.length} {t('u.tracks')} · {albumTracks[0]?.artist}
                   </p>
                 </div>
               </div>
@@ -411,17 +481,17 @@ export function LibraryView({
                     setSelectedArtist(artist);
                     setView('artist-detail');
                   }}
-                  className="brutal-card p-0 cursor-pointer overflow-hidden border-2 aspect-square relative group border-brutal-white grid-tile transition-transform duration-150 hover:scale-105 hover:-rotate-1"
+                  className={tileClass()}
                 >
                   {firstCover ? (
-                    <img src={firstCover} className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all" alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
+                    <img src={firstCover} className="w-full h-full object-cover" alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center bg-brutal-white/5">
                       <User size={32} className="opacity-20" />
                     </div>
                   )}
-                  <div className="absolute bottom-0 left-0 right-0 bg-brutal-black/80 p-2 border-t-2 border-brutal-white/20">
-                    <p className="font-display text-[10px] uppercase truncate text-brutal-white group-hover:text-brutal-neon transition-colors">
+                  <div className="absolute bottom-0 left-0 right-0 bg-brutal-black/85 px-2 py-1.5">
+                    <p className="text-xs font-medium truncate text-brutal-white">
                       {artist}
                     </p>
                   </div>
@@ -433,7 +503,7 @@ export function LibraryView({
       }
 
       return (
-        <div className="cv-list space-y-2 overflow-y-auto pr-2 h-full custom-scrollbar pb-4">
+        <div className="cv-list overflow-y-auto pr-2 h-full custom-scrollbar pb-4">
           {artists.map((artist) => {
             const artistTracks = (tracksByArtist.get(artist) ?? []);
             // Cached artist photo first, album art as the offline fallback.
@@ -448,10 +518,10 @@ export function LibraryView({
                     setSelectedArtist(artist);
                     setView('artist-detail');
                   }}
-                  className="px-3 py-1 cursor-pointer border-l-4 border-brutal-white/20 hover:border-brutal-neon hover:bg-brutal-white/5 transition-all flex items-center justify-between group"
+                  className={`${rowClass(false)} px-2 py-1.5 justify-between`}
                 >
-                  <p className="font-bold uppercase truncate text-sm flex-1">{artist}</p>
-                  <span className="font-mono text-[10px] opacity-40">{artistTracks.length} {t('u.rel')}</span>
+                  <p className="truncate text-sm flex-1">{artist}</p>
+                  <span className="font-mono text-xs opacity-50">{artistTracks.length} {t('u.rel')}</span>
                 </div>
               );
             }
@@ -464,7 +534,7 @@ export function LibraryView({
                     setSelectedArtist(artist);
                     setView('artist-detail');
                   }}
-                  className="p-2 cursor-pointer border-2 border-brutal-white/10 hover:border-brutal-neon hover:bg-brutal-white/5 font-mono text-[10px] transition-all group"
+                  className={`${rowClass(false)} px-2 py-1.5 text-xs !flex-col !items-stretch !gap-0.5`}
                 >
                   <div className="flex justify-between items-center">
                     <span className="font-bold truncate">{(artist as string).toUpperCase()}</span>
@@ -484,21 +554,21 @@ export function LibraryView({
                   setSelectedArtist(artist);
                   setView('artist-detail');
                 }}
-                className="brutal-card p-3 cursor-pointer transition-all flex items-center gap-4 group hover:bg-brutal-white/5 hover:translate-x-[5px] border-brutal-white"
+                className={`${rowClass(false)} px-2 py-1.5`}
               >
-                <div className="w-12 h-12 flex items-center justify-center border-2 border-brutal-white overflow-hidden flex-shrink-0">
+                <div className="w-9 h-9 flex items-center justify-center bg-brutal-white/5 overflow-hidden flex-shrink-0">
                   {firstCover ? (
-                    <img src={firstCover} className="w-full h-full object-cover grayscale group-hover:grayscale-0" alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
+                    <img src={firstCover} className="w-full h-full object-cover" alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
                   ) : (
                     <User size={24} className="opacity-20" />
                   )}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="font-bold uppercase truncate text-lg leading-tight group-hover:text-brutal-neon transition-colors">
+                  <p className="truncate text-sm leading-tight">
                     {artist}
                   </p>
-                  <p className="font-mono text-[10px] uppercase opacity-60">
-                    {artistTracks.length} {t('u.releases')} // {Array.from(new Set(artistTracks.map(t => t.album))).length} {t('u.albums')}
+                  <p className="truncate text-xs opacity-60 mt-0.5">
+                    {artistTracks.length} {t('u.releases')} · {Array.from(new Set(artistTracks.map(t => t.album))).length} {t('u.albums')}
                   </p>
                 </div>
               </div>
@@ -522,17 +592,17 @@ export function LibraryView({
                     setSelectedGenre(genre);
                     setView('genre-detail');
                   }}
-                  className="brutal-card p-0 cursor-pointer overflow-hidden border-2 aspect-square relative group border-brutal-white grid-tile transition-transform duration-150 hover:scale-105 hover:rotate-1"
+                  className={tileClass()}
                 >
                   {firstCover ? (
-                    <img src={firstCover} className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all" alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
+                    <img src={firstCover} className="w-full h-full object-cover" alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center bg-brutal-white/5">
                       <Bookmark size={32} className="opacity-20" />
                     </div>
                   )}
-                  <div className="absolute bottom-0 left-0 right-0 bg-brutal-black/80 p-2 border-t-2 border-brutal-white/20">
-                    <p className="font-display text-[10px] uppercase truncate text-brutal-white group-hover:text-brutal-neon transition-colors">
+                  <div className="absolute bottom-0 left-0 right-0 bg-brutal-black/85 px-2 py-1.5">
+                    <p className="text-xs font-medium truncate text-brutal-white">
                       {genre}
                     </p>
                   </div>
@@ -544,7 +614,7 @@ export function LibraryView({
       }
 
       return (
-        <div className="cv-list space-y-2 overflow-y-auto pr-2 h-full custom-scrollbar pb-4">
+        <div className="cv-list overflow-y-auto pr-2 h-full custom-scrollbar pb-4">
           {genres.map((genre) => {
             const genreTracks = (tracksByGenre.get(genre) ?? []);
             const firstCover = thumbFor(genreTracks.find(t => t.coverUrl));
@@ -557,10 +627,10 @@ export function LibraryView({
                     setSelectedGenre(genre);
                     setView('genre-detail');
                   }}
-                  className="px-3 py-1 cursor-pointer border-l-4 border-brutal-white/20 hover:border-brutal-neon hover:bg-brutal-white/5 transition-all flex items-center justify-between group"
+                  className={`${rowClass(false)} px-2 py-1.5 justify-between`}
                 >
-                  <p className="font-bold uppercase truncate text-sm flex-1">{genre}</p>
-                  <span className="font-mono text-[10px] opacity-40">{genreTracks.length} {t('u.trk')}</span>
+                  <p className="truncate text-sm flex-1">{genre}</p>
+                  <span className="font-mono text-xs opacity-50">{genreTracks.length} {t('u.trk')}</span>
                 </div>
               );
             }
@@ -573,7 +643,7 @@ export function LibraryView({
                     setSelectedGenre(genre);
                     setView('genre-detail');
                   }}
-                  className="p-2 cursor-pointer border-2 border-brutal-white/10 hover:border-brutal-neon hover:bg-brutal-white/5 font-mono text-[10px] transition-all group"
+                  className={`${rowClass(false)} px-2 py-1.5 text-xs !flex-col !items-stretch !gap-0.5`}
                 >
                   <div className="flex justify-between items-center">
                     <span className="font-bold truncate">{(genre as string).toUpperCase()}</span>
@@ -590,20 +660,20 @@ export function LibraryView({
                   setSelectedGenre(genre);
                   setView('genre-detail');
                 }}
-                className="brutal-card p-3 cursor-pointer transition-all flex items-center gap-4 group hover:bg-brutal-white/5 hover:translate-x-[5px] border-brutal-white"
+                className={`${rowClass(false)} px-2 py-1.5`}
               >
-                <div className="w-12 h-12 flex items-center justify-center border-2 border-brutal-white overflow-hidden flex-shrink-0">
+                <div className="w-9 h-9 flex items-center justify-center bg-brutal-white/5 overflow-hidden flex-shrink-0">
                   {firstCover ? (
-                    <img src={firstCover} className="w-full h-full object-cover grayscale group-hover:grayscale-0" alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
+                    <img src={firstCover} className="w-full h-full object-cover" alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
                   ) : (
                     <Bookmark size={24} className="opacity-20" />
                   )}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="font-bold uppercase truncate text-lg leading-tight group-hover:text-brutal-neon transition-colors">
+                  <p className="truncate text-sm leading-tight">
                     {genre}
                   </p>
-                  <p className="font-mono text-[10px] uppercase opacity-60">
+                  <p className="truncate text-xs opacity-60 mt-0.5">
                     {genreTracks.length} {t('u.tracks')}
                   </p>
                 </div>
@@ -617,7 +687,7 @@ export function LibraryView({
     if (view === 'playlists') {
       return (
         <div className="space-y-4 overflow-y-auto pr-2 h-full custom-scrollbar pb-4">
-          <div className="brutal-card p-4 border-brutal-white/20">
+          <div className="p-3 border border-brutal-white/15">
              <form onSubmit={async (e) => {
                e.preventDefault();
                const val = (e.target as any).elements.pname.value;
@@ -627,26 +697,26 @@ export function LibraryView({
                }
              }} className="flex gap-2">
                <input name="pname" type="text" placeholder={t('pl.newName')} className="brutal-input flex-1 text-xs" />
-               <button type="submit" className="brutal-btn p-2"><Plus size={16} /></button>
+               <button type="submit" className="px-2.5 border border-brutal-white/40 hover:bg-brutal-white hover:text-brutal-black transition-colors"><Plus size={16} /></button>
              </form>
           </div>
-          <div className="space-y-2">
+          <div>
             {userPlaylists.map(p => {
                return (
                  <div
                    key={p.id}
                    onClick={() => { setSelectedPlaylist(p.id); setView('playlist-detail'); }}
-                   className="brutal-card p-3 cursor-pointer transition-all flex items-center justify-between group hover:bg-brutal-white/5 hover:translate-x-[5px] border-brutal-white"
+                   className={`${rowClass(false)} px-2 py-1.5 justify-between`}
                  >
                    <div className="flex items-center gap-4 flex-1">
-                     <div className="w-12 h-12 flex items-center justify-center border-2 border-brutal-white overflow-hidden flex-shrink-0">
+                     <div className="w-9 h-9 flex items-center justify-center bg-brutal-white/5 overflow-hidden flex-shrink-0">
                        <List size={24} className="opacity-20" />
                      </div>
                      <div className="flex-1 min-w-0">
-                       <p className="font-bold uppercase truncate text-lg leading-tight group-hover:text-brutal-neon transition-colors">
+                       <p className="truncate text-sm leading-tight">
                          {p.name}
                        </p>
-                       <p className="font-mono text-[10px] uppercase opacity-60">
+                       <p className="truncate text-xs opacity-60 mt-0.5">
                          {p.trackIds.length} {t('u.tracks')}
                        </p>
                      </div>
@@ -695,9 +765,7 @@ export function LibraryView({
                 <div
                   key={track.id}
                   onClick={() => playTrack(globalIndex, filteredTracks.map(t => t.id))}
-                  className={`brutal-card p-0 cursor-pointer overflow-hidden border-2 aspect-square relative group grid-tile transition-transform duration-150 hover:scale-105 hover:rotate-1 ${offline ? 'opacity-40 ' : ''}${
-                    currentIndex === globalIndex ? 'border-brutal-neon shadow-brutal-neon' : 'border-brutal-white'
-                  }`}
+                  className={tileClass(currentIndex === globalIndex, offline)}
                 >
                   {offline && (
                     <span className="absolute top-1 right-1 z-10 bg-brutal-black border border-red-500 text-red-500 p-0.5" title="OFFLINE">
@@ -714,8 +782,8 @@ export function LibraryView({
                       <Music size={32} className="opacity-20" />
                     </div>
                   )}
-                  <div className="absolute bottom-0 left-0 right-0 bg-brutal-black/80 p-2 border-t-2 border-brutal-white/20">
-                    <p className="font-display text-[10px] uppercase truncate text-brutal-white group-hover:text-brutal-neon transition-colors">
+                  <div className="absolute bottom-0 left-0 right-0 bg-brutal-black/85 px-2 py-1.5">
+                    <p className="text-xs font-medium truncate text-brutal-white">
                       {track.name}
                     </p>
                   </div>
@@ -726,13 +794,172 @@ export function LibraryView({
         );
       }
 
+      // DEFAULT + COMPACT: the ledger. Columns (artist / album / genre) appear
+      // as the list gets wider (container queries in index.css), A–Z sorts get
+      // giant letter dividers, and very wide windows add the now-playing panel.
+      if ((libraryViewMode === 'DEFAULT' || libraryViewMode === 'COMPACT') && filteredTracks.length > 0) {
+        const withCover = libraryViewMode === 'DEFAULT';
+        const sectionKey = sectionKeyFor(librarySortMode);
+        const sectionCounts = new Map<string, number>();
+        if (sectionKey) {
+          for (const tr of filteredTracks) {
+            const l = sectionLetter(sectionKey(tr));
+            sectionCounts.set(l, (sectionCounts.get(l) ?? 0) + 1);
+          }
+        }
+        const queueIds = filteredTracks.map(tr => tr.id);
+        const rows: React.ReactNode[] = [];
+        let lastLetter = '';
+        filteredTracks.forEach((track, i) => {
+          const globalIndex = indexById.get(track.id) ?? -1;
+          const offline = isOffline(track);
+          const current = currentIndex === globalIndex;
+          if (sectionKey) {
+            const letter = sectionLetter(sectionKey(track));
+            if (letter !== lastLetter) {
+              lastLetter = letter;
+              rows.push(
+                <div key={`sec-${letter}-${i}`} className="flex items-end gap-3 px-2 pt-5 pb-1 border-b border-brutal-white/25">
+                  <span className="font-display text-4xl leading-[0.8]">{letter}</span>
+                  <span className="font-mono text-xs text-brutal-white/45 pb-0.5">{sectionCounts.get(letter)} {sectionCounts.get(letter) === 1 ? t('u.track') : t('u.tracks')}</span>
+                </div>
+              );
+            }
+          }
+          const cover = withCover ? thumbFor(track) : undefined;
+          rows.push(
+            <div
+              key={track.id}
+              onClick={() => playTrack(globalIndex, queueIds)}
+              className={`${rowClass(current, offline)} ledger-cols ${withCover ? 'py-1.5' : 'py-1'}`}
+            >
+              {/* Track number; the playing row shows bouncing bars (or a play
+                  mark while paused) in its place. */}
+              <span className={`flex justify-end font-mono text-[11px] ${current ? '' : 'opacity-40'}`}>
+                {current ? (
+                  isPlaying ? (
+                    <span className="flex items-end gap-[2px] h-3">
+                      <motion.span animate={{ height: [3, 10, 3] }} transition={{ repeat: Infinity, duration: 0.5 }} className="w-[3px] bg-current" />
+                      <motion.span animate={{ height: [7, 3, 7] }} transition={{ repeat: Infinity, duration: 0.4 }} className="w-[3px] bg-current" />
+                      <motion.span animate={{ height: [3, 9, 3] }} transition={{ repeat: Infinity, duration: 0.6 }} className="w-[3px] bg-current" />
+                    </span>
+                  ) : (
+                    <Play size={11} fill="currentColor" />
+                  )
+                ) : (
+                  globalIndex + 1
+                )}
+              </span>
+              <div className="flex items-center gap-3 min-w-0">
+                {withCover && (
+                  <div className="w-8 h-8 shrink-0 overflow-hidden bg-brutal-white/5 flex items-center justify-center">
+                    {cover ? (
+                      <img src={cover} className="w-full h-full object-cover" alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
+                    ) : (
+                      <Music size={13} className="opacity-30" />
+                    )}
+                  </div>
+                )}
+                <div className="flex-1 min-w-0">
+                  <p className={`truncate text-sm leading-tight flex items-center gap-2 ${current ? 'font-bold' : ''}`}>
+                    <span className="truncate">{track.name}</span>
+                    <RatingBadge track={track} />
+                  </p>
+                  {/* Artist under the title only while the list is too narrow
+                      for its own column. */}
+                  <p className="lc-inline truncate text-xs opacity-60 mt-0.5">{track.artist}</p>
+                </div>
+                {offline && (
+                  <span className="flex items-center gap-1 font-mono text-[10px] uppercase text-red-500 border border-red-500/60 px-1.5 py-0.5 shrink-0" title="File offline — drive not connected">
+                    <Unplug size={12} /> OFFLINE
+                  </span>
+                )}
+                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button
+                      onClick={(e) => { e.stopPropagation(); cycleRating(track); }}
+                      className={`p-1.5 border transition-colors ${
+                        isExplicit(track)
+                          ? 'border-current bg-brutal-white text-brutal-black'
+                          : 'border-current/25 hover:border-current'
+                      }`}
+                      title={t('tip.markRating')}
+                    >
+                      <ShieldAlert size={14} />
+                    </button>
+                    {userPlaylists.length > 0 && (
+                      <select 
+                        className="bg-brutal-black border border-brutal-white/40 text-brutal-white font-mono text-[10px] p-1 w-24 outline-none focus:border-brutal-white"
+                        onChange={(e) => { e.stopPropagation(); e.target.value && addTrackToPlaylist(e.target.value, track.id); e.target.value = ""; }}
+                        onClick={e => e.stopPropagation()}
+                      >
+                        <option value="">{t('pl.add')}</option>
+                        {userPlaylists.map(p => (
+                          <option key={p.id} value={p.id}>{p.name}</option>
+                        ))}
+                      </select>
+                    )}
+                    {view === 'playlist-detail' ? (
+                      <button 
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (selectedPlaylist) removeTrackFromPlaylist(selectedPlaylist, track.id);
+                        }}
+                        className="p-1.5 hover:bg-brutal-white hover:text-brutal-black transition-colors"
+                        title={t('tip.removeFromPlaylist')}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    ) : (
+                      <button 
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeTrack(track.id);
+                        }}
+                        className="p-1.5 hover:bg-brutal-white hover:text-brutal-black transition-colors"
+                        title={t('tip.deleteTrack')}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+              </div>
+              <span className="lc-artist truncate text-[13px] opacity-80">{track.artist}</span>
+              <span className="lc-album truncate text-[13px] opacity-60">{track.album}</span>
+              <span className="lc-genre truncate text-[13px] opacity-50">{track.genre || '—'}</span>
+              <span className="font-mono text-xs opacity-60 text-right">{formatTime(track.duration || 0)}</span>
+            </div>
+          );
+        });
+
+        return (
+          <div className="ledger-host h-full">
+          <div className="ledger-shell h-full">
+            <div className="ledger flex flex-col min-h-0">
+              <div className="ledger-cols border-b-[3px] border-brutal-white pr-5 py-1.5 text-[10px] uppercase tracking-[0.15em] text-brutal-white/50 shrink-0">
+                <span className="text-right">#</span>
+                <span>{t('col.title')}</span>
+                <span className="lc-artist">{t('col.artist')}</span>
+                <span className="lc-album">{t('col.album')}</span>
+                <span className="lc-genre">{t('col.genre')}</span>
+                <span className="text-right">{t('col.time')}</span>
+              </div>
+              <div className="cv-list overflow-y-auto pr-2 flex-1 min-h-0 custom-scrollbar pb-4 [scrollbar-gutter:stable]">
+                {rows}
+              </div>
+            </div>
+            <NowPlayingPanel />
+          </div>
+          </div>
+        );
+      }
+
       return (
-        <div className={`cv-list space-y-2 overflow-y-auto pr-2 h-full custom-scrollbar pb-4`}>
+        <div className="cv-list overflow-y-auto pr-2 h-full custom-scrollbar pb-4">
             {filteredTracks.length === 0 ? (
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                className="brutal-card opacity-80 text-center py-16 flex flex-col items-center justify-center border-brutal-white/20"
+                className="text-center py-16 flex flex-col items-center justify-center border border-dashed border-brutal-white/20"
               >
                 <div className="w-20 h-20 border-4 border-dashed border-brutal-white/20 flex items-center justify-center mb-6">
                    <Plus className="text-brutal-white/20" size={40} />
@@ -750,146 +977,26 @@ export function LibraryView({
               filteredTracks.map((track) => {
                 const globalIndex = indexById.get(track.id) ?? -1;
                 const offline = isOffline(track);
-                const cover = thumbFor(track);
-
-                if (libraryViewMode === 'COMPACT') {
-                  return (
-                    <div
-                      key={track.id}
-                      onClick={() => playTrack(globalIndex, filteredTracks.map(t => t.id))}
-                      className={`px-3 py-1 cursor-pointer border-l-4 transition-all flex items-center justify-between gap-2 group ${offline ? 'opacity-40 ' : ''}${
-                        currentIndex === globalIndex
-                          ? 'border-brutal-neon text-brutal-neon bg-brutal-white/5'
-                          : 'border-brutal-white/20 hover:border-brutal-neon hover:bg-brutal-white/5'
-                      }`}
-                    >
-                      <p className="font-bold uppercase truncate text-sm flex-1">
-                        {track.name}
-                      </p>
-                      <RatingBadge track={track} />
-                      {offline && <Unplug size={12} className="text-red-500 shrink-0" title="OFFLINE" />}
-                      {currentIndex === globalIndex && isPlaying && (
-                        <Zap size={12} className="animate-pulse" />
-                      )}
-                    </div>
-                  );
-                }
 
                 if (libraryViewMode === 'TECHNICAL') {
                   return (
                     <div
                       key={track.id}
                       onClick={() => playTrack(globalIndex, filteredTracks.map(t => t.id))}
-                      className={`p-2 cursor-pointer border-2 font-mono text-[10px] transition-all group ${offline ? 'opacity-40 ' : ''}${
-                        currentIndex === globalIndex
-                          ? 'border-brutal-neon text-brutal-neon bg-brutal-white/5'
-                          : 'border-brutal-white/10 hover:border-brutal-neon hover:bg-brutal-white/5'
-                      }`}
+                      className={`${rowClass(currentIndex === globalIndex, offline)} px-2 py-1.5 text-xs`}
                     >
-                      <div className="flex justify-between items-center mb-1">
-                        <span className="flex items-center gap-1.5 min-w-0 max-w-[70%]">
-                          <span className="font-bold truncate">{track.name.toUpperCase()}</span>
-                          <RatingBadge track={track} />
-                        </span>
-                        <span className="opacity-60">{formatTime(track.duration || 0)}</span>
-                      </div>
-                      <div className="flex gap-3 opacity-40 group-hover:opacity-100 transition-opacity">
-                        <span>{track.codec || 'UNK'}</span>
-                        <span>{track.bitrate ? `${Math.round(track.bitrate / 1000)}K` : '---'}</span>
-                        <span>{track.sampleRate ? `${track.sampleRate}HZ` : '---'}</span>
-                      </div>
+                      <span className="flex items-center gap-1.5 min-w-0 flex-1">
+                        <span className={`truncate text-sm ${currentIndex === globalIndex ? 'font-bold' : ''}`}>{track.name}</span>
+                        <RatingBadge track={track} />
+                      </span>
+                      <span className="font-mono uppercase opacity-55 shrink-0 w-12">{track.codec || '—'}</span>
+                      <span className="font-mono opacity-55 shrink-0 w-12 text-right">{track.bitrate ? `${Math.round(track.bitrate / 1000)}k` : '—'}</span>
+                      <span className="font-mono opacity-55 shrink-0 w-16 text-right">{track.sampleRate ? `${(track.sampleRate / 1000).toFixed(1)} kHz` : '—'}</span>
+                      <span className="font-mono opacity-70 shrink-0 w-10 text-right">{formatTime(track.duration || 0)}</span>
                     </div>
                   );
                 }
-
-                return (
-                  <div
-                    key={track.id}
-                    onClick={() => playTrack(globalIndex, filteredTracks.map(t => t.id))}
-                    className={`brutal-card p-4 cursor-pointer transition-all flex items-center gap-4 group ${offline ? 'opacity-50 ' : ''}${
-                      currentIndex === globalIndex ? 'border-brutal-neon text-brutal-neon bg-brutal-white/5 shadow-[8px_8px_0px_0px_var(--brutal-neon)]' : 'hover:bg-brutal-white/5 border-brutal-white'
-                    }`}
-                  >
-                    <div className={`w-10 h-10 flex items-center justify-center font-display text-xl border-2 overflow-hidden flex-shrink-0 ${
-                      currentIndex === globalIndex ? 'border-brutal-neon text-brutal-neon' : 'border-brutal-white'
-                    }`}>
-                      {cover ? (
-                        <img src={cover} className="w-full h-full object-cover" alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
-                      ) : currentIndex === globalIndex && isPlaying ? (
-                        <div className="flex items-end gap-[2px] h-4">
-                          <motion.div animate={{ height: [4, 12, 4] }} transition={{ repeat: Infinity, duration: 0.5 }} className="w-1 bg-current" />
-                          <motion.div animate={{ height: [8, 4, 8] }} transition={{ repeat: Infinity, duration: 0.4 }} className="w-1 bg-current" />
-                          <motion.div animate={{ height: [4, 10, 4] }} transition={{ repeat: Infinity, duration: 0.6 }} className="w-1 bg-current" />
-                        </div>
-                      ) : (
-                        (globalIndex + 1).toString().padStart(2, '0')
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-bold uppercase truncate text-lg leading-tight flex items-center gap-2">
-                        <span className="truncate">{track.name}</span>
-                        <RatingBadge track={track} />
-                      </p>
-                      <p className={`font-mono text-[10px] uppercase opacity-60`}>
-                        {track.artist} // {track.album}
-                      </p>
-                    </div>
-                    {offline && (
-                      <span className="flex items-center gap-1 font-mono text-[9px] uppercase text-red-500 border border-red-500 px-1.5 py-0.5 shrink-0" title="File offline — drive not connected">
-                        <Unplug size={12} /> OFFLINE
-                      </span>
-                    )}
-                    <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button
-                        onClick={(e) => { e.stopPropagation(); cycleRating(track); }}
-                        className={`p-2 border-2 transition-colors ${
-                          isExplicit(track)
-                            ? 'border-brutal-white bg-brutal-white text-brutal-black'
-                            : 'border-brutal-white/20 hover:border-brutal-neon'
-                        }`}
-                        title={t('tip.markRating')}
-                      >
-                        <ShieldAlert size={16} />
-                      </button>
-                      {userPlaylists.length > 0 && (
-                        <select 
-                          className="bg-brutal-black border-2 border-brutal-white text-brutal-white font-mono text-[10px] p-1 w-24 outline-none focus:border-brutal-neon"
-                          onChange={(e) => { e.stopPropagation(); e.target.value && addTrackToPlaylist(e.target.value, track.id); e.target.value = ""; }}
-                          onClick={e => e.stopPropagation()}
-                        >
-                          <option value="">{t('pl.add')}</option>
-                          {userPlaylists.map(p => (
-                            <option key={p.id} value={p.id}>{p.name}</option>
-                          ))}
-                        </select>
-                      )}
-                      {view === 'playlist-detail' ? (
-                        <button 
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (selectedPlaylist) removeTrackFromPlaylist(selectedPlaylist, track.id);
-                          }}
-                          className="p-2 hover:bg-brutal-neon hover:text-brutal-black transition-colors"
-                          title={t('tip.removeFromPlaylist')}
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      ) : (
-                        <button 
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            removeTrack(track.id);
-                          }}
-                          className="p-2 hover:bg-brutal-neon hover:text-brutal-black transition-colors"
-                          title={t('tip.deleteTrack')}
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      )}
-                      <Volume2 size={16} />
-                    </div>
-                  </div>
-                );
+                return null;
               })
             )}
         </div>
@@ -899,33 +1006,33 @@ export function LibraryView({
     return null;
   };
 
-  const navPadding = isMobile ? 'py-3' : 'py-2';
-  const navIconSize = isMobile ? 18 : 14;
-  const navTextSize = isMobile ? 'text-[10px]' : 'text-[8px]';
+  const navPadding = isMobile ? 'py-2.5' : 'py-2';
+  const navIconSize = isMobile ? 16 : 14;
+  const navTextSize = isMobile ? 'text-sm' : 'text-xs';
 
   return (
     <div ref={rootRef} className={isMobile ? "brutal-card p-4 h-[500px] lg:h-[750px] flex flex-col" : "flex flex-col h-full p-4"}>
-      <nav className={"flex gap-3 md:gap-4 pb-3 pr-3 overflow-x-auto custom-scrollbar " + (isMobile ? "mb-4" : "mb-4")}>
-        <button onClick={() => setView('songs')} className={`brutal-btn w-[100px] flex-shrink-0 flex flex-col items-center justify-center ${navPadding} gap-1 ${view === 'songs' || view === 'album-detail' || view === 'artist-detail' || view === 'genre-detail' || view === 'playlist-detail' || view === 'folder-detail' ? 'bg-brutal-neon text-brutal-black border-brutal-black shadow-brutal-black' : ''}`}>
-          <ListMusic size={navIconSize} />
-          <span className={`${navTextSize} font-bold`}>{t('lib.songs')}</span>
-        </button>
-        <button onClick={() => setView('albums')} className={`brutal-btn w-[100px] flex-shrink-0 flex flex-col items-center justify-center ${navPadding} gap-1 ${view === 'albums' ? 'bg-brutal-neon text-brutal-black border-brutal-black shadow-brutal-black' : ''}`}>
-          <Disc size={navIconSize} />
-          <span className={`${navTextSize} font-bold`}>{t('lib.albums')}</span>
-        </button>
-        <button onClick={() => setView('artists')} className={`brutal-btn w-[100px] flex-shrink-0 flex flex-col items-center justify-center ${navPadding} gap-1 ${view === 'artists' ? 'bg-brutal-neon text-brutal-black border-brutal-black shadow-brutal-black' : ''}`}>
-          <User size={navIconSize} />
-          <span className={`${navTextSize} font-bold`}>{t('lib.artists')}</span>
-        </button>
-        <button onClick={() => setView('genres')} className={`brutal-btn w-[100px] flex-shrink-0 flex flex-col items-center justify-center ${navPadding} gap-1 ${view === 'genres' ? 'bg-brutal-neon text-brutal-black border-brutal-black shadow-brutal-black' : ''}`}>
-          <Bookmark size={navIconSize} />
-          <span className={`${navTextSize} font-bold`}>{t('lib.genres')}</span>
-        </button>
-        <button onClick={() => setView('playlists')} className={`brutal-btn w-[100px] flex-shrink-0 flex flex-col items-center justify-center ${navPadding} gap-1 ${view === 'playlists' ? 'bg-brutal-neon text-brutal-black border-brutal-black shadow-brutal-black' : ''}`}>
-          <List size={navIconSize} />
-          <span className={`${navTextSize} font-bold`}>{t('lib.playlists')}</span>
-        </button>
+      <nav className="flex gap-5 mb-3 border-b border-brutal-white/12 overflow-x-auto overflow-y-hidden no-scrollbar shrink-0">
+        {([
+          ['songs', ListMusic, t('lib.songs'), view === 'songs' || view === 'album-detail' || view === 'artist-detail' || view === 'genre-detail' || view === 'playlist-detail' || view === 'folder-detail'],
+          ['albums', Disc, t('lib.albums'), view === 'albums'],
+          ['artists', User, t('lib.artists'), view === 'artists'],
+          ['genres', Bookmark, t('lib.genres'), view === 'genres'],
+          ['playlists', List, t('lib.playlists'), view === 'playlists'],
+        ] as const).map(([target, Icon, label, active]) => (
+          <button
+            key={target}
+            onClick={() => setView(target)}
+            className={`flex items-center gap-1.5 shrink-0 -mb-px border-b-[3px] ${navPadding} ${navTextSize} font-medium tracking-wide uppercase transition-colors ${
+              active
+                ? 'border-brutal-white text-brutal-white'
+                : 'border-transparent text-brutal-white/50 hover:text-brutal-white'
+            }`}
+          >
+            <Icon size={navIconSize} />
+            <span>{label}</span>
+          </button>
+        ))}
       </nav>
       {renderPlaylistHeader()}
       <div className="flex-1 overflow-hidden">

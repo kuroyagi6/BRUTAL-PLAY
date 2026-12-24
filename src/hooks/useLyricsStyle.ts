@@ -130,7 +130,7 @@ export function useLyricsStyle(): UseLyricsStyle {
 
 export const FONT_CLASS: Record<LyricsFont, string> = {
   display: 'font-display tracking-tight',
-  mono: 'font-mono tracking-tighter',
+  mono: 'font-code tracking-tighter',
   sans: 'font-sans',
 };
 

@@ -10,6 +10,12 @@
   --font-display: "Rubik Mono One", sans-serif;
   --font-sans: "Rubik", sans-serif;
   --font-stencil: "Saira Stencil One", "Rubik Mono One", sans-serif;
+  /* font-mono is used for ~400 small labels, times and counters. Pointing it at
+     the body face (with fixed-width digits, below) removes the "monospace
+     everywhere" look in one place; font-code keeps a real monospace for the
+     few places that want one (the lyrics MONO style). */
+  --font-mono: var(--font-sans);
+  --font-code: ui-monospace, "Cascadia Mono", Consolas, monospace;
 
   --color-brutal-black: var(--brutal-black);
   --color-brutal-white: var(--brutal-white);
@@ -64,9 +70,67 @@
   @apply border-4 border-brutal-white shadow-[8px_8px_0px_0px_var(--brutal-shadow-color)] bg-brutal-white text-brutal-black px-6 py-2 font-display uppercase tracking-wider transition-all hover:translate-x-[-2px] hover:translate-y-[-2px] hover:shadow-[10px_10px_0px_0px_var(--brutal-shadow-color)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[4px_4px_0px_0px_var(--brutal-shadow-color)];
 }
 
+/* Times and counters keep their columns even though font-mono is no longer a
+   monospace face. */
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+
 .brutal-card {
   @apply border-4 border-brutal-white shadow-[8px_8px_0px_0px_var(--brutal-shadow-color)] bg-brutal-black p-6 transition-all duration-300;
 }
+
+/* ── Library ledger ──────────────────────────────────────────────────────────
+   The song list as a table with exposed column rules. Columns appear as the
+   list itself gets wider (container queries, so a small Library window and a
+   maximized one both look right): # · title · time, then + artist, + album,
+   + genre. Plain CSS (unlayered) on purpose so it beats the row's Tailwind
+   flex/gap utilities. */
+.ledger { container-type: inline-size; }
+.ledger-cols {
+  display: grid;
+  gap: 0;
+  align-items: center;
+  grid-template-columns: 2.25rem minmax(0, 1fr) 3.5rem;
+}
+.ledger-cols > * {
+  min-width: 0;
+  padding-inline: 0.6rem;
+  border-left: 1px solid color-mix(in srgb, var(--brutal-white) 14%, transparent);
+}
+.ledger-cols > :first-child { border-left: 0; padding-inline: 0 0.6rem; }
+.ledger .lc-artist, .ledger .lc-album, .ledger .lc-genre { display: none; }
+@container (min-width: 540px) {
+  .ledger-cols { grid-template-columns: 2.25rem minmax(0, 1.5fr) minmax(0, 1fr) 3.5rem; }
+  .ledger .lc-artist { display: block; }
+  .ledger .lc-inline { display: none; }
+}
+@container (min-width: 800px) {
+  .ledger-cols { grid-template-columns: 2.25rem minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 3.5rem; }
+  .ledger .lc-album { display: block; }
+}
+@container (min-width: 1020px) {
+  .ledger-cols { grid-template-columns: 2.25rem minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.6fr) 3.5rem; }
+  .ledger .lc-genre { display: block; }
+}
+/* The shell adds the poster-style now-playing column once there is room. The
+   host is what gets measured: a container query can't restyle its own
+   container, only what's inside it. */
+.ledger-host { container-type: inline-size; }
+.ledger-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.ledger-panel { display: none; }
+@container (min-width: 1240px) {
+  .ledger-shell { grid-template-columns: minmax(0, 1fr) 280px; }
+  .ledger-panel { display: flex; }
+}
+
+/* Horizontal strips that may scroll (the library tab row) but shouldn't show a bar. */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
 
 /* Custom scrollbar for brutalist look */
 ::-webkit-scrollbar {
@@ -125,6 +189,24 @@
   border: none;
 }
 
+/* Compact variant (STAGE volume): small square handle on a thin bordered track.
+   The filled part comes from the element's own background (see StageView). */
+.brutal-slider-sm::-webkit-slider-thumb {
+  width: 12px;
+  height: 18px;
+  border-width: 2px;
+  background: var(--brutal-white);
+  margin-top: calc(var(--track-h, 6px) / 2 - 9px);
+}
+.brutal-slider-sm::-moz-range-thumb {
+  width: 12px;
+  height: 18px;
+  border-width: 2px;
+  background: var(--brutal-white);
+}
+.brutal-slider-sm:hover::-webkit-slider-thumb { background: var(--brutal-accent); transform: none; }
+.brutal-slider-sm:hover::-moz-range-thumb { background: var(--brutal-accent); transform: none; }
+
 .custom-scrollbar::-webkit-scrollbar {
   width: 8px;
 }
@@ -172,10 +254,10 @@
 }
 
 /* List-mode virtualization: put `cv-list` on a scrolling list container and
-   every direct child row skips layout/paint while off-screen. 88px matches the
+   every direct child row skips layout/paint while off-screen. 50px matches the
    DEFAULT row height; `auto` swaps in each row's real size once rendered, so
    COMPACT/TECHNICAL rows settle after first paint. */
 .cv-list > * {
   content-visibility: auto;
-  contain-intrinsic-size: auto 88px;
+  contain-intrinsic-size: auto 50px;
 }

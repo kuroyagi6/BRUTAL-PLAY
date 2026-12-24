@@ -100,7 +100,7 @@ export const LyricsCard: React.FC<LyricsCardProps> = ({ currentTrack, activeInde
 
       const accent = cssVar('--accent', '#d4ff00');
       const display = familyOf('font-display', 'sans-serif');
-      const mono = familyOf('font-mono', 'monospace');
+      const mono = familyOf('font-code', 'monospace');
 
       // Webfonts must be loaded before the first measure, or the layout is
       // computed against a fallback face and the text lands wrong.

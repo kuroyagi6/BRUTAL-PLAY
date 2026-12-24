@@ -142,11 +142,10 @@ function NowPlaying({
 
 export const Taskbar: React.FC<TaskbarProps> = ({ windows, onSelect, nowPlaying, onStart }) => {
   const { t } = useI18n();
-  const openCount = windows.filter((w) => w.open).length;
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-[9999] flex justify-center pb-3 px-3 pointer-events-none">
-      <div className="pointer-events-auto flex items-stretch max-w-full bg-brutal-black border-4 border-brutal-white shadow-[8px_8px_0px_0px_var(--brutal-shadow-color)]">
+    <div className="fixed bottom-0 left-0 right-0 z-[9999] flex justify-center pb-2 px-3 pointer-events-none">
+      <div className="pointer-events-auto flex items-stretch max-w-full bg-brutal-black border-4 border-brutal-white shadow-[8px_8px_0px_0px_rgba(0,0,0,0.85)]">
         {/* Start button — opens the system menu just above the chip */}
         <button
           onClick={(e) => {
@@ -163,7 +162,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({ windows, onSelect, nowPlaying,
         <NowPlaying {...nowPlaying} />
 
         {/* Window launcher / switcher */}
-        <div className="flex items-center gap-1 px-2 py-2 overflow-x-auto custom-scrollbar">
+        <div className="flex items-center gap-1 px-1.5 py-1.5 overflow-x-auto custom-scrollbar">
           {windows.map((w) => {
             const active = w.open && !w.minimized;
             const title = w.open
@@ -176,7 +175,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({ windows, onSelect, nowPlaying,
                 key={w.id}
                 onClick={() => onSelect(w.id)}
                 title={title}
-                className={`relative flex items-center justify-center p-2 border-2 transition-colors shrink-0 ${
+                className={`relative flex items-center justify-center p-1.5 border-2 transition-colors shrink-0 ${
                   active
                     ? 'bg-brutal-neon text-brutal-black border-brutal-black'
                     : w.open
@@ -196,11 +195,9 @@ export const Taskbar: React.FC<TaskbarProps> = ({ windows, onSelect, nowPlaying,
           })}
         </div>
 
-        {/* Status + clock */}
-        <div className="flex items-center gap-3 px-3 border-l-4 border-brutal-white shrink-0 ml-auto">
-          <span className="font-mono text-[10px] text-brutal-white/40 uppercase hidden md:inline">
-            {openCount}_{t('active')}
-          </span>
+        {/* Clock. (The old "N_PATCHED" open-window count was dropped: the
+            launcher chips already show open vs closed.) */}
+        <div className="flex items-center px-2.5 border-l-4 border-brutal-white shrink-0 ml-auto">
           <Clock />
         </div>
       </div>

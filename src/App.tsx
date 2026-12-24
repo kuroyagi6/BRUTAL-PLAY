@@ -535,7 +535,7 @@ export default function App() {
   // Human label for the confirm dialog, by window kind.
   const windowLabel = (id: string): string => {
     if (id.startsWith('video:')) return folderLabel(id.slice('video:'.length));
-    if (id === VIDEO_PLAYER_ID) return currentVideo?.name ?? 'VIDEO_PLAYER';
+    if (id === VIDEO_PLAYER_ID) return currentVideo?.name ?? 'VIDEO PLAYER';
     if (id === YOUTUBE_PLAYER_ID) return youtube.currentItem?.name ?? 'YOUTUBE';
     if (id.startsWith('folder:')) return folderLabel(id.slice('folder:'.length));
     if (id.startsWith('playlist:')) return userPlaylists.find((p) => playlistWinId(p.id) === id)?.name ?? 'PLAYLIST';
@@ -948,10 +948,17 @@ export default function App() {
   return (
     <PlayerProvider value={player}>
     <LanguageProvider lang={lang}>
-    {/* Pinned to the viewport (h-screen) so the wallpaper never scrolls. The
-        mobile/tablet layout was removed pending a rebuild — this is desktop-only. */}
-    <div className="h-screen bg-brutal-black p-4 md:p-6 flex flex-col items-center selection:bg-brutal-neon selection:text-brutal-black overflow-hidden relative">
-      <div className="w-full max-w-[1600px] flex flex-col gap-6 h-full min-h-0">
+    {/* Pinned to the viewport so the wallpaper never scrolls. The page is
+        CSS-zoomed (`zoom`), and 100vh is scaled by that zoom too — a plain
+        h-screen would only cover `zoom` × the window height (a dead band at the
+        bottom). Dividing by zoom makes it fill the window exactly. In desktop
+        view the workspace runs edge to edge (no padding, no max-width); the
+        framed tablet/mobile views keep their padding around the bezel. */}
+    <div
+      className={`bg-brutal-black flex flex-col items-center selection:bg-brutal-neon selection:text-brutal-black overflow-hidden relative ${frameWidth ? 'p-4 md:p-6' : ''}`}
+      style={{ height: `calc(100vh / ${zoom || 1})` }}
+    >
+      <div className="w-full flex flex-col gap-6 h-full min-h-0">
 
         {/* Header removed — its actions (IMPORT / RESET / SETTINGS) now live in
             the taskbar Start menu and the desktop right-click menu (SystemMenu),
@@ -1138,6 +1145,7 @@ export default function App() {
                   onClose={() => closeWindow(def.id)}
                   {...popOutProps(def.id)}
                   onFocus={() => setFocusedWindowId(def.id)}
+                  focused={focusedWindowId === def.id}
                   defaultMaximized={def.openMaximized !== false}
                   zIndex={i + 1}
                   initialPos={def.pos}
@@ -1167,6 +1175,7 @@ export default function App() {
                   onClose={() => closeFolder(path)}
                   {...popOutProps(id)}
                   onFocus={() => setFocusedWindowId(id)}
+                  focused={focusedWindowId === id}
                   defaultMaximized={false}
                   zIndex={WINDOW_DEFS.length + i + 1}
                   initialPos={{ x: 140 + i * 32, y: 90 + i * 32 }}
@@ -1206,6 +1215,7 @@ export default function App() {
                   onClose={() => closePlaylist(id)}
                   {...popOutProps(winId)}
                   onFocus={() => setFocusedWindowId(winId)}
+                  focused={focusedWindowId === winId}
                   defaultMaximized={false}
                   zIndex={WINDOW_DEFS.length + openFolders.length + i + 1}
                   initialPos={{ x: 260 + i * 32, y: 120 + i * 32 }}
@@ -1244,6 +1254,7 @@ export default function App() {
                   onMinimize={() => toggleMinimize(id)}
                   onClose={() => closeVideoFolder(path)}
                   onFocus={() => setFocusedWindowId(id)}
+                  focused={focusedWindowId === id}
                   defaultMaximized={false}
                   zIndex={WINDOW_DEFS.length + openFolders.length + openPlaylists.length + i + 1}
                   initialPos={{ x: 180 + i * 32, y: 110 + i * 32 }}
@@ -1269,12 +1280,13 @@ export default function App() {
                 key={VIDEO_PLAYER_ID}
                 id={VIDEO_PLAYER_ID}
                 ref={(h) => { winRefs.current[VIDEO_PLAYER_ID] = h; }}
-                title={currentVideo?.name ?? 'VIDEO_PLAYER'}
+                title={currentVideo?.name ?? 'VIDEO PLAYER'}
                 icon={<Film />}
                 isMinimized={winState[VIDEO_PLAYER_ID].minimized}
                 onMinimize={() => toggleMinimize(VIDEO_PLAYER_ID)}
                 onClose={closeVideoPlayer}
                 onFocus={() => setFocusedWindowId(VIDEO_PLAYER_ID)}
+                  focused={focusedWindowId === VIDEO_PLAYER_ID}
                 defaultMaximized={false}
                 zIndex={WINDOW_DEFS.length + openFolders.length + openPlaylists.length + openVideoFolders.length + 1}
                 initialPos={{ x: 320, y: 90 }}
@@ -1303,6 +1315,7 @@ export default function App() {
                 onMinimize={() => toggleMinimize(YOUTUBE_PLAYER_ID)}
                 onClose={youtube.closePlayer}
                 onFocus={() => setFocusedWindowId(YOUTUBE_PLAYER_ID)}
+                  focused={focusedWindowId === YOUTUBE_PLAYER_ID}
                 defaultMaximized={false}
                 zIndex={WINDOW_DEFS.length + openFolders.length + openPlaylists.length + openVideoFolders.length + 2}
                 initialPos={{ x: 360, y: 70 }}
@@ -1365,7 +1378,7 @@ export default function App() {
                 ...(winState[VIDEO_PLAYER_ID]?.open
                   ? [{
                       id: VIDEO_PLAYER_ID,
-                      title: currentVideo?.name ?? 'VIDEO_PLAYER',
+                      title: currentVideo?.name ?? 'VIDEO PLAYER',
                       icon: <Film />,
                       open: true,
                       minimized: winState[VIDEO_PLAYER_ID].minimized,

@@ -7,18 +7,60 @@ import { resolveSyncedLyrics } from '../utils/lrc';
 import { usePlayer } from '../player/PlayerContext';
 import { useVisualizerFrames } from '../player/useVisualizerFrames';
 
-// STAGE — the immersive "now playing" view that replaced the old Active Deck. A
-// full-bleed visualizer backdrop, the album art + title/artist centered over it,
-// a compact synced-lyrics strip, and floating transport at the bottom. It's a
-// pure presentation of the playback state passed in; no engine logic lives here.
+// STAGE — the immersive "now playing" view. It has two layouts and picks one
+// from the window's own shape (not the screen's):
+//   • POSTER (taller than wide): the art fills the width, and the title, seek
+//     bar and controls stack tight underneath.
+//   • SPLIT (wider than tall): a square of art on the left (≤40% of the width,
+//     centered); the right column is title / lyrics / seek / controls, and the
+//     lyrics take all the height that's left (they collapse when there are none).
+// Behind both: a blurred, darkened copy of the cover, so every track gets its
+// own colors, with the visualizer drawn faintly along the bottom. The backdrop
+// is decoration only: it shows no hints and ignores clicks. Pure presentation
+// of player state; no engine logic lives here.
 interface StageViewProps {
   visualizerMode: VisualizerMode;
   onCycleVisualizer: () => void;
 }
 
-// The 3-line synced-lyrics window: previous / current / next, tracking progress.
-function LyricStrip({ track, progress }: { track: Track | null; progress: number }) {
-  // Follow real syncedLyrics OR timestamps parsed out of plain lyrics.
+type Layout = 'poster' | 'split';
+
+// Wider than ~1.15:1 → split. The margin keeps a near-square window from
+// flipping back and forth while it's being resized.
+function useStageLayout(ref: React.RefObject<HTMLDivElement | null>): Layout {
+  const [layout, setLayout] = React.useState<Layout>('poster');
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (!width || !height) return;
+      setLayout((prev) => {
+        const r = width / height;
+        if (prev === 'poster') return r > 1.2 ? 'split' : 'poster';
+        return r < 1.1 ? 'poster' : 'split';
+      });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return layout;
+}
+
+// Height of an element that may mount later (pass the element, not a ref, so
+// the observer re-attaches when it appears).
+function useElementHeight(el: HTMLElement | null) {
+  const [h, setH] = React.useState(0);
+  React.useEffect(() => {
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => setH(entry.contentRect.height));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return h;
+}
+
+function useLyricState(track: Track | null, progress: number) {
   const lines = React.useMemo(() => resolveSyncedLyrics(track), [track?.syncedLyrics, track?.lyrics]);
   const activeIdx = React.useMemo(() => {
     if (!lines || lines.length === 0) return -1;
@@ -29,34 +71,143 @@ function LyricStrip({ track, progress }: { track: Track | null; progress: number
     }
     return idx;
   }, [lines, progress]);
+  return { lines, activeIdx };
+}
+
+// Row pitch of one lyric line (14px text × 1.5 line-height + 12px gap). Used to
+// work out how many lines fit, so a taller window shows more of the song.
+const LYRIC_ROW_PX = 33;
+const fadeEdges = { maskImage: 'linear-gradient(to bottom, transparent, black 10%, black 90%, transparent)' };
+
+// SPLIT's lyrics: fills the height it's given, spaced out evenly. The current
+// line sits about a third of the way down — a couple of sung lines above it,
+// the upcoming ones below — so the column is never empty early in a song.
+function LyricPanel({ track, progress }: { track: Track | null; progress: number }) {
+  const { lines, activeIdx } = useLyricState(track, progress);
+  const [box, setBox] = React.useState<HTMLDivElement | null>(null);
+  const height = useElementHeight(box);
 
   if (lines && lines.length > 0) {
-    const line = (i: number) => (i >= 0 && i < lines.length ? lines[i].text : '');
+    const count = Math.max(3, Math.floor(height / LYRIC_ROW_PX));
+    const before = Math.max(1, Math.min(3, Math.floor((count - 1) / 3)));
+    const after = count - before - 1;
+    const rows: React.ReactNode[] = [];
+    for (let i = activeIdx - before; i <= activeIdx + after; i++) {
+      const text = i >= 0 && i < lines.length ? lines[i].text : '';
+      if (i === activeIdx) {
+        rows.push(
+          <p key={i} className="font-display text-lg uppercase text-brutal-neon leading-snug line-clamp-2">
+            {activeIdx < 0 ? '♪' : text || '♪'}
+          </p>,
+        );
+      } else {
+        const d = i < activeIdx ? activeIdx - i : i - activeIdx;
+        // Sung lines are dimmer than upcoming ones; both fade with distance.
+        const base = i < activeIdx ? 0.4 : 0.75;
+        rows.push(
+          <p
+            key={i}
+            className="font-mono text-sm uppercase text-brutal-white truncate leading-normal min-h-[1.5em]"
+            style={{ opacity: Math.max(0.2, base - (d - 1) * 0.07) }}
+          >
+            {text}
+          </p>,
+        );
+      }
+    }
     return (
-      <div className="flex flex-col items-center gap-1 text-center px-6 min-h-[84px] justify-center">
-        <p className="font-mono text-[11px] uppercase text-brutal-white/30 truncate max-w-full">{line(activeIdx - 1)}</p>
-        <p className="font-display text-lg uppercase text-brutal-neon leading-tight line-clamp-2 max-w-full">
-          {activeIdx < 0 ? '♪' : line(activeIdx) || '♪'}
-        </p>
-        <p className="font-mono text-[11px] uppercase text-brutal-white/30 truncate max-w-full">{line(activeIdx + 1)}</p>
+      <div ref={setBox} className="flex-1 min-h-0 overflow-hidden flex flex-col justify-start gap-3 pt-2" style={fadeEdges}>
+        {rows}
       </div>
     );
   }
 
-  // Plain (unsynced) lyrics: show the opening lines, static.
+  // Plain (unsynced) lyrics: the opening lines, static, as much as fits.
   if (track?.lyrics) {
     return (
-      <div className="max-w-md mx-auto px-6 min-h-[84px] overflow-hidden">
-        <p className="font-mono text-[11px] uppercase text-brutal-white/40 text-center line-clamp-4 whitespace-pre-line leading-relaxed">
-          {track.lyrics}
-        </p>
+      <div ref={setBox} className="flex-1 min-h-0 overflow-hidden pt-2" style={{ maskImage: 'linear-gradient(to bottom, black 85%, transparent)' }}>
+        <p className="font-mono text-sm uppercase text-brutal-white/60 whitespace-pre-line leading-loose">{track.lyrics}</p>
       </div>
     );
   }
 
+  return null;
+}
+
+// The cover as a square that fits its box: `container-type: size` lets the
+// art use `cqmin` (the smaller of the box's width and height).
+function Art({ track, isPlaying }: { track: Track | null; isPlaying: boolean }) {
   return (
-    <div className="min-h-[84px] flex items-center justify-center">
-      <p className="font-mono text-[10px] uppercase tracking-widest text-brutal-white/20">— NO LYRICS —</p>
+    <div className="w-full h-full flex items-center justify-center" style={{ containerType: 'size' }}>
+      <div
+        className="border-4 border-brutal-white bg-brutal-black shadow-[6px_6px_0px_0px_var(--brutal-shadow-color)] overflow-hidden flex items-center justify-center"
+        style={{ width: 'calc(100cqmin - 6px)', height: 'calc(100cqmin - 6px)' }}
+      >
+        {track?.coverUrl ? (
+          <img src={track.coverUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+        ) : (
+          <Disc size={64} className={`text-brutal-white/20 ${isPlaying ? 'animate-spin-slow' : ''}`} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Seek bar you can click OR drag. While dragging, the bar and the left-hand
+// time follow the pointer; the actual seek happens once, on release, so the
+// audio doesn't stutter through every intermediate position. The hit area is
+// taller than the visible bar so it's easy to grab.
+function SeekBar({ progress, duration, onSeek, enabled }: {
+  progress: number; duration: number; onSeek: (t: number) => void; enabled: boolean;
+}) {
+  const [dragRatio, setDragRatio] = React.useState<number | null>(null);
+  const ratioAt = (el: HTMLElement, clientX: number) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 ? Math.max(0, Math.min(1, (clientX - r.left) / r.width)) : 0;
+  };
+  const canSeek = enabled && duration > 0;
+  const shown = dragRatio ?? (duration > 0 ? Math.min(1, Math.max(0, progress / duration)) : 0);
+
+  return (
+    <div className="flex items-center gap-3 shrink-0">
+      <span className="font-mono text-[11px] text-brutal-white/80 tabular-nums w-9 text-right">
+        {formatTime(dragRatio !== null ? dragRatio * duration : progress)}
+      </span>
+      <div
+        className={`flex-1 py-2 touch-none ${canSeek ? 'cursor-pointer' : ''}`}
+        onPointerDown={(e) => {
+          if (!canSeek || e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setDragRatio(ratioAt(e.currentTarget, e.clientX));
+        }}
+        onPointerMove={(e) => {
+          if (dragRatio === null) return;
+          setDragRatio(ratioAt(e.currentTarget, e.clientX));
+        }}
+        onPointerUp={(e) => {
+          if (dragRatio === null) return;
+          const r = ratioAt(e.currentTarget, e.clientX);
+          setDragRatio(null);
+          onSeek(r * duration);
+        }}
+        onPointerCancel={() => setDragRatio(null)}
+        title="SEEK"
+      >
+        <div className="h-2.5 bg-brutal-white/15 border border-brutal-white/30 relative">
+          <div className="h-full bg-brutal-neon" style={{ width: `${shown * 100}%` }} />
+          {canSeek && (
+            <div
+              className="absolute top-1/2 -translate-y-1/2 w-2.5 h-4 bg-brutal-white border-2 border-brutal-black"
+              style={{ left: `calc(${shown * 100}% - 5px)` }}
+            />
+          )}
+        </div>
+      </div>
+      <span className="font-mono text-[11px] text-brutal-white/80 tabular-nums w-9">
+        {duration > 0 ? formatTime(duration) : '-:--'}
+      </span>
     </div>
   );
 }
@@ -68,114 +219,127 @@ export function StageView({ visualizerMode, onCycleVisualizer }: StageViewProps)
     analyser,
   } = usePlayer();
   // A popped-out STAGE has no local AnalyserNode (the engine runs in another
-  // process), so it draws the spectrum from the IPC frame stream instead. When
-  // there IS a local analyser (the desktop window) this returns null and the
-  // Visualizer uses the analyser exactly as before — no streaming, no change.
+  // process), so it draws the spectrum from the IPC frame stream instead.
   const frames = useVisualizerFrames(!analyser);
-  const pct = duration > 0 ? Math.min(100, Math.max(0, (progress / duration) * 100)) : 0;
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  const layout = useStageLayout(rootRef);
+  const { lines } = useLyricState(currentTrack, progress);
+  const hasLyrics = (lines && lines.length > 0) || !!currentTrack?.lyrics;
+
   const hasTrack = !!currentTrack;
+  const vol = isMuted ? 0 : volume;
 
-  const onSeek = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!duration) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    seek(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * duration);
-  };
+  const iconBtn = 'p-1.5 text-brutal-white enabled:hover:text-brutal-neon transition-colors disabled:opacity-30';
+  const sideBtn = (on: boolean) => `p-1.5 transition-colors ${on ? 'text-brutal-neon' : 'text-brutal-white/60 hover:text-brutal-white'}`;
 
-  const iconBtn = 'p-2 text-brutal-white enabled:hover:text-brutal-neon transition-colors disabled:opacity-30';
+  const title = (big: boolean) => (
+    <div className="min-w-0 shrink-0">
+      <p
+        className={`font-display uppercase leading-none truncate ${big ? 'text-3xl md:text-4xl' : 'text-2xl md:text-3xl'}`}
+        title={currentTrack?.name}
+      >
+        {currentTrack?.name || 'NO_SIGNAL'}
+      </p>
+      <p className="font-mono text-sm uppercase text-brutal-white/80 mt-2 truncate">{currentTrack?.artist || '—'}</p>
+    </div>
+  );
+
+  // Controls: seek row on top, then three zones lined up to the seek bar's
+  // edges — modes (left), transport (center), volume + visualizer (right).
+  const controls = (
+    <div className="pointer-events-auto flex flex-col gap-2 shrink-0">
+      <SeekBar progress={progress} duration={duration} onSeek={seek} enabled={hasTrack} />
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <button onClick={toggleShuffle} className={sideBtn(isShuffle)} title="SHUFFLE">
+            <Shuffle size={18} />
+          </button>
+          <button onClick={toggleRepeat} className={sideBtn(repeatMode !== 'none')} title={`REPEAT_${repeatMode.toUpperCase()}`}>
+            {repeatMode === 'one' ? <Repeat1 size={18} /> : <Repeat size={18} />}
+          </button>
+        </div>
+        <div className="flex items-center gap-4">
+          <button onClick={playPrev} disabled={!hasTrack} className={iconBtn} title="PREVIOUS">
+            <SkipBack size={22} fill="currentColor" />
+          </button>
+          <button
+            onClick={togglePlay}
+            disabled={!hasTrack}
+            className="p-3 bg-brutal-neon text-brutal-black border-2 border-brutal-white hover:bg-brutal-white transition-colors disabled:opacity-30"
+            title="PLAY / PAUSE"
+          >
+            {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
+          </button>
+          <button onClick={playNext} disabled={!hasTrack} className={iconBtn} title="NEXT">
+            <SkipForward size={22} fill="currentColor" />
+          </button>
+        </div>
+        <div className="flex items-center justify-end gap-2 min-w-0">
+          <button onClick={toggleMute} className="p-1 text-brutal-white/70 hover:text-brutal-neon transition-colors shrink-0" title="MUTE">
+            {vol === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+          </button>
+          <input
+            type="range" min={0} max={1} step={0.01} value={vol}
+            onChange={(e) => setVolume(parseFloat(e.target.value))}
+            className="brutal-slider brutal-slider-sm w-[110px] min-w-[48px] shrink h-2 border-2 border-brutal-white appearance-none cursor-pointer"
+            style={{
+              ['--track-h' as any]: '4px',
+              background: `linear-gradient(to right, var(--brutal-accent) ${vol * 100}%, var(--brutal-black) ${vol * 100}%)`,
+            }}
+            title="VOLUME"
+          />
+          <button onClick={onCycleVisualizer} className={`${sideBtn(false)} ml-1 shrink-0`} title="CYCLE_VISUALIZER">
+            <Zap size={18} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
-    <div className="relative h-full overflow-hidden bg-brutal-black">
-      {/* Full-bleed visualizer backdrop — clicking it toggles play, like the old deck */}
-      <div className="absolute inset-0 z-0 opacity-40">
-        <Visualizer isPlaying={isPlaying} mode={visualizerMode} analyser={analyser} frames={frames} onTogglePlay={togglePlay} />
-      </div>
-      {/* Legibility scrim: darken top + bottom so overlaid text reads on any art/viz */}
-      <div className="absolute inset-0 z-[1] pointer-events-none bg-gradient-to-b from-brutal-black/80 via-brutal-black/30 to-brutal-black/90" />
-
-      {/* Cycle-visualizer button (kept from the old deck) */}
-      <button
-        onClick={onCycleVisualizer}
-        className="absolute top-4 right-4 z-20 p-2 bg-brutal-black/70 border-2 border-brutal-white text-brutal-white hover:bg-brutal-neon hover:text-brutal-black transition-colors"
-        title="CYCLE_VISUALIZER"
+    <div ref={rootRef} className="relative h-full overflow-hidden bg-brutal-black">
+      {/* Backdrop: the cover, blurred and darkened, so each track tints STAGE. */}
+      {currentTrack?.coverUrl && (
+        <img
+          src={currentTrack.coverUrl}
+          alt=""
+          aria-hidden
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover scale-125 blur-3xl opacity-60 pointer-events-none"
+        />
+      )}
+      {/* Visualizer: decoration only (no hints, no clicks). In SPLIT it fades
+          out above the bottom third so the bars never run through the lyrics. */}
+      <div
+        className="absolute inset-0 z-0 opacity-40 pointer-events-none"
+        style={layout === 'split' ? { maskImage: 'linear-gradient(to top, black 0%, black 18%, transparent 42%)' } : undefined}
       >
-        <Zap size={16} />
-      </button>
-
-      {/* Foreground content */}
-      <div className="relative z-10 h-full flex flex-col items-center justify-between py-6 px-4 pointer-events-none">
-        {/* Art + title + lyrics are ONE centered group. They used to be two
-            siblings of `justify-between`, which pushed the lyrics down to meet
-            the controls and left a hole between the artist name and the words —
-            worse the wider/shorter the window got, because justify-between
-            spends all the slack on the gaps. As one group they stay together at
-            any window size and the free space sits outside them. */}
-        <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-center gap-4 overflow-hidden">
-          <div className="w-40 h-40 md:w-52 md:h-52 border-4 border-brutal-white bg-brutal-black shadow-[8px_8px_0px_0px_var(--brutal-shadow-color)] overflow-hidden flex items-center justify-center shrink-0">
-            {currentTrack?.coverUrl ? (
-              <img src={currentTrack.coverUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-            ) : (
-              <Disc size={64} className={`text-brutal-white/20 ${isPlaying ? 'animate-spin-slow' : ''}`} />
-            )}
-          </div>
-          <div className="text-center max-w-full px-4">
-            <p className="font-display text-2xl md:text-3xl uppercase leading-none truncate max-w-full" title={currentTrack?.name}>
-              {currentTrack?.name || 'NO_SIGNAL'}
-            </p>
-            <p className="font-mono text-xs uppercase text-brutal-white/50 mt-2 truncate">{currentTrack?.artist || '—'}</p>
-          </div>
-
-          {/* Lyrics strip */}
-          <LyricStrip track={currentTrack} progress={progress} />
-        </div>
-
-        {/* Controls (re-enable pointer events for this block) */}
-        <div className="w-full max-w-xl pointer-events-auto">
-          {/* Seek */}
-          <div className="flex items-center gap-3 font-mono text-[10px] text-brutal-white/60 tabular-nums mb-3">
-            <span>{formatTime(progress)}</span>
-            <div className={`flex-1 h-2 bg-brutal-white/15 relative ${hasTrack ? 'cursor-pointer' : ''}`} onClick={hasTrack ? onSeek : undefined}>
-              <div className="h-full bg-brutal-neon" style={{ width: `${pct}%` }} />
-            </div>
-            <span>{duration > 0 ? formatTime(duration) : '-:--'}</span>
-          </div>
-
-          {/* Transport */}
-          <div className="flex items-center justify-center gap-2">
-            <button onClick={toggleShuffle} className={`p-2 transition-colors ${isShuffle ? 'text-brutal-neon' : 'text-brutal-white/60 hover:text-brutal-white'}`} title="SHUFFLE">
-              <Shuffle size={18} />
-            </button>
-            <button onClick={playPrev} disabled={!hasTrack} className={iconBtn} title="PREVIOUS">
-              <SkipBack size={22} fill="currentColor" />
-            </button>
-            <button
-              onClick={togglePlay}
-              disabled={!hasTrack}
-              className="p-3 mx-1 bg-brutal-neon text-brutal-black border-2 border-brutal-white hover:bg-brutal-white transition-colors disabled:opacity-30"
-              title="PLAY / PAUSE"
-            >
-              {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
-            </button>
-            <button onClick={playNext} disabled={!hasTrack} className={iconBtn} title="NEXT">
-              <SkipForward size={22} fill="currentColor" />
-            </button>
-            <button onClick={toggleRepeat} className={`p-2 transition-colors ${repeatMode !== 'none' ? 'text-brutal-neon' : 'text-brutal-white/60 hover:text-brutal-white'}`} title={`REPEAT_${repeatMode.toUpperCase()}`}>
-              {repeatMode === 'one' ? <Repeat1 size={18} /> : <Repeat size={18} />}
-            </button>
-          </div>
-
-          {/* Volume */}
-          <div className="flex items-center gap-3 mt-3 max-w-xs mx-auto">
-            <button onClick={toggleMute} className="text-brutal-white/60 hover:text-brutal-neon transition-colors" title="MUTE">
-              {isMuted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
-            </button>
-            <input
-              type="range" min={0} max={1} step={0.01} value={isMuted ? 0 : volume}
-              onChange={(e) => setVolume(parseFloat(e.target.value))}
-              className="flex-1 h-2 cursor-pointer"
-            />
-          </div>
-        </div>
+        <Visualizer isPlaying={isPlaying} mode={visualizerMode} analyser={analyser} frames={frames} quiet />
       </div>
+      <div className="absolute inset-0 z-[1] pointer-events-none bg-gradient-to-b from-brutal-black/40 via-transparent to-brutal-black/70" />
+
+      {layout === 'poster' ? (
+        <div className="relative z-10 h-full flex flex-col gap-3 p-4 pointer-events-none">
+          <div className="flex-1 min-h-0">
+            <Art track={currentTrack} isPlaying={isPlaying} />
+          </div>
+          {title(false)}
+          {controls}
+        </div>
+      ) : (
+        <div className="relative z-10 h-full flex gap-6 p-4 pointer-events-none" style={{ containerType: 'size' }}>
+          {/* Art: a square, at most 40% of the width and the full height,
+              centered vertically (cq units = this row's content box). */}
+          <div className="h-full shrink-0" style={{ width: 'min(40cqw, 100cqh)' }}>
+            <Art track={currentTrack} isPlaying={isPlaying} />
+          </div>
+          <div className={`flex-1 min-w-0 flex flex-col gap-3 py-1 ${hasLyrics ? '' : 'justify-center'}`}>
+            {title(!hasLyrics)}
+            <LyricPanel track={currentTrack} progress={progress} />
+            {controls}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

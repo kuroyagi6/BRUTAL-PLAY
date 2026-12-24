@@ -77,28 +77,26 @@ export function LibraryControls({
 
   const triggerClass = (open: boolean) =>
     roomy
-      ? `flex items-center gap-2 border-4 px-4 py-3 font-display uppercase tracking-wider text-xs transition-all
-         shadow-[4px_4px_0px_0px_var(--brutal-shadow-color)]
-         hover:translate-x-[-2px] hover:translate-y-[-2px] hover:shadow-[6px_6px_0px_0px_var(--brutal-shadow-color)]
-         active:translate-x-[2px] active:translate-y-[2px] active:shadow-[2px_2px_0px_0px_var(--brutal-shadow-color)]
-         ${open
-           ? 'bg-brutal-neon text-brutal-black border-brutal-black'
-           : 'bg-brutal-white text-brutal-black border-brutal-white'}`
-      : `w-[26px] h-[26px] p-1 flex items-center justify-center border-2 transition-colors ${
-          open ? 'bg-brutal-neon text-brutal-black border-brutal-black' : 'border-brutal-white/20 hover:border-brutal-neon'
+      ? `flex items-center gap-1.5 border px-2.5 py-1.5 text-xs uppercase tracking-wide transition-colors ${
+          open
+            ? 'bg-brutal-white text-brutal-black border-brutal-white'
+            : 'text-brutal-white/75 border-brutal-white/25 hover:border-brutal-white hover:text-brutal-white'
+        }`
+      : `w-[26px] h-[26px] p-1 flex items-center justify-center border transition-colors ${
+          open ? 'bg-brutal-white text-brutal-black border-brutal-white' : 'border-brutal-white/25 hover:border-brutal-white'
         }`;
 
   const menuClass = roomy
-    ? 'absolute top-full left-0 mt-2 z-50 bg-brutal-black border-4 border-brutal-white shadow-[8px_8px_0px_0px_var(--brutal-shadow-color)] min-w-[220px]'
-    : 'absolute top-full right-0 lg:right-auto lg:left-0 mt-2 z-50 bg-brutal-black border-4 border-brutal-white shadow-[4px_4px_0px_0px_var(--brutal-shadow-color)] min-w-[140px]';
+    ? 'absolute top-full right-0 mt-1 z-50 bg-brutal-black border-2 border-brutal-white shadow-[6px_6px_0px_0px_rgba(0,0,0,0.85)] min-w-[200px]'
+    : 'absolute top-full right-0 mt-1 z-50 bg-brutal-black border-2 border-brutal-white shadow-[4px_4px_0px_0px_rgba(0,0,0,0.85)] min-w-[140px]';
 
   const itemClass = (active: boolean) =>
     `w-full text-left transition-colors flex items-center justify-between ${
-      roomy ? 'px-4 py-3 font-display text-sm tracking-wider' : 'px-3 py-2 font-mono text-[10px]'
-    } uppercase ${active ? 'bg-brutal-neon text-brutal-black' : 'text-brutal-white hover:bg-brutal-white/10'}`;
+      roomy ? 'px-3 py-2 text-xs tracking-wide' : 'px-3 py-2 font-mono text-[10px]'
+    } uppercase ${active ? 'bg-brutal-white text-brutal-black' : 'text-brutal-white hover:bg-brutal-white/10'}`;
 
-  const iconSize = roomy ? 18 : 14;
-  const checkSize = roomy ? 14 : 10;
+  const iconSize = roomy ? 14 : 14;
+  const checkSize = roomy ? 12 : 10;
 
   // The label only exists in the roomy layout. It is a plain span on purpose:
   // animating its width from 0 to `auto` inside the button left it stuck at
@@ -107,9 +105,7 @@ export function LibraryControls({
   // instead, which can't fail closed like that.
   const label = (text: string, value: string) =>
     roomy ? (
-      <span className="whitespace-nowrap">
-        {text}
-        <span className="opacity-50"> / </span>
+      <span className="whitespace-nowrap" aria-label={`${text}: ${value}`}>
         {value}
       </span>
     ) : null;
@@ -128,7 +124,7 @@ export function LibraryControls({
         >
           <ViewIcon size={iconSize} />
           {label(t('lbl.view'), t(`mode.${libraryViewMode}`))}
-          {roomy && <ChevronDown size={14} />}
+          {roomy && <ChevronDown size={12} />}
         </motion.button>
 
         <AnimatePresence>
@@ -170,7 +166,7 @@ export function LibraryControls({
         >
           <ListFilter size={iconSize} />
           {label(t('lbl.sort'), t(`mode.${librarySortMode}`))}
-          {roomy && <ChevronDown size={14} />}
+          {roomy && <ChevronDown size={12} />}
         </motion.button>
 
         <AnimatePresence>
@@ -206,7 +202,7 @@ export function LibraryControls({
         >
           <ShieldAlert size={iconSize} />
           {label(t('lbl.rating'), t(`mode.${ratingFilter}`))}
-          {roomy && <ChevronDown size={14} />}
+          {roomy && <ChevronDown size={12} />}
         </motion.button>
 
         <AnimatePresence>
