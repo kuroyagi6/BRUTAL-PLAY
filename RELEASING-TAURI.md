@@ -1,9 +1,7 @@
 # Releasing BRUTAL (Tauri)
 
 How to build the Windows installer for the Tauri version of BRUTAL and ship it
-to installed copies through the auto-updater. The Electron flow
-(`npm run dist` / `npm run publish`, `electron-builder.yml`) still works until
-the Electron files are removed.
+to installed copies through the auto-updater.
 
 ## How updates work
 
