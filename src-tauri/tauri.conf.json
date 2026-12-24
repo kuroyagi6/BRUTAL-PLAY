@@ -29,7 +29,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "createUpdaterArtifacts": false,
     "publisher": "kuroyagi6",
     "homepage": "https://github.com/kuroyagi6/BRUTAL-PLAY",
@@ -51,7 +53,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "PLACEHOLDER-NOT-A-KEY: replace with the contents of your brutal-updater.key.pub (see RELEASING-TAURI.md)",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVBNzdGNTM0MUJGODMzRUQKUldUdE0vZ2JOUFYzNmlsV1krdlVwVjNlZ2ZmcENuZlE1UlBtK3VmTmlWVmplTWlHVmE3Yms4eXcK",
       "endpoints": [
         "https://github.com/kuroyagi6/BRUTAL-PLAY/releases/latest/download/latest.json"
       ],
