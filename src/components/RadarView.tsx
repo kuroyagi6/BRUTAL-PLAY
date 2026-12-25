@@ -259,8 +259,8 @@ export const RadarView: React.FC<RadarViewProps> = ({
         <Empty>
           NOTHING_SCANNED_YET — SCAN_LIBRARY checks your top{' '}
           {Math.min(artistCount, SCAN_LIMIT)} artists. TAKES ~
-          {scanEta(Math.min(artistCount, SCAN_LIMIT))} (rate-limited); you can cancel and the
-          result is cached.
+          {scanEta(Math.min(artistCount, SCAN_LIMIT))} (rate-limited). RADAR also scans a few
+          artists in the background every 20 min, working through your whole library.
         </Empty>
       )}
 

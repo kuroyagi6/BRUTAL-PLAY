@@ -87,6 +87,8 @@ export interface SuggestedTrack {
   duration?: number;
   /** Deezer popularity, used only for ordering. */
   rank: number;
+  /** ISO release date when the source gives one (iTunes does). Newest sort first. */
+  releaseDate?: string;
 }
 
 /** An adjacent artist with no tracks in the library. */
@@ -214,6 +216,7 @@ export function parseItunesTracks(json: any, wanted: string): SuggestedTrack[] {
       duration: typeof raw.trackTimeMillis === 'number' ? Math.round(raw.trackTimeMillis / 1000) : undefined,
       // Relevance order, highest first, so it sorts alongside Deezer ranks.
       rank: Math.max(1, results.length - i),
+      releaseDate: typeof raw.releaseDate === 'string' ? raw.releaseDate : undefined,
     });
   });
 
@@ -368,7 +371,10 @@ export function collateScans(
   const seenTrack = new Set<string>();
   const outTracks: SuggestedTrack[] = [];
   for (const s of scans) {
-    for (const t of s.missing) {
+    // Re-diff against the library as it is NOW: scans are kept for days, and a
+    // song imported since must drop off without waiting for a rescan.
+    const ownedNow = ownedTitles(tracks, s.artist);
+    for (const t of missingTracks(s.missing, ownedNow)) {
       if (seenTrack.has(t.id)) continue;
       seenTrack.add(t.id);
       outTracks.push(t);
@@ -386,9 +392,48 @@ export function collateScans(
   }
 
   return {
-    tracks: outTracks.sort((a, b) => b.rank - a.rank),
+    tracks: outTracks.sort(byNewest),
     artists: [...byArtist.values()].sort((a, b) => b.fans - a.fans),
   };
+}
+
+/**
+ * Newest release first — a radar is for what's NEW — then source rank. Tracks
+ * with no date sort after dated ones.
+ */
+export function byNewest(a: SuggestedTrack, b: SuggestedTrack): number {
+  const da = a.releaseDate ? Date.parse(a.releaseDate) || 0 : 0;
+  const db = b.releaseDate ? Date.parse(b.releaseDate) || 0 : 0;
+  return db - da || b.rank - a.rank;
+}
+
+/**
+ * The next artists a background scan should cover: every artist in the library
+ * (not just the top 40), never-scanned first — most tracks first among those —
+ * then the longest-ago scanned. Artists scanned within `freshMs` are skipped, so
+ * repeated background runs walk the whole library instead of re-asking about
+ * the same names. `scannedAt` is keyed by normalizeArtist(name).
+ */
+export function staleCandidates(
+  tracks: Track[],
+  scannedAt: Record<string, number>,
+  limit: number,
+  freshMs: number,
+  now = Date.now()
+): string[] {
+  const all = scanCandidates(tracks, Infinity);
+  const order = new Map(all.map((name, i) => [name, i]));
+  return all
+    .filter((name) => {
+      const at = scannedAt[normalizeArtist(name)];
+      return !at || now - at >= freshMs;
+    })
+    .sort((a, b) => {
+      const ta = scannedAt[normalizeArtist(a)] ?? 0;
+      const tb = scannedAt[normalizeArtist(b)] ?? 0;
+      return ta - tb || order.get(a)! - order.get(b)!;
+    })
+    .slice(0, limit);
 }
 
 /**

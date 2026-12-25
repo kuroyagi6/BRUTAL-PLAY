@@ -20,6 +20,9 @@ import { DriveView } from './components/DriveView';
 import { DesktopWidgets, widgetIds } from './components/DesktopWidgets';
 import { RadarView } from './components/RadarView';
 import { useRadar, useOnlineRadar } from './hooks/useRadar';
+import { useExplicitDetect, useOnlineExplicit } from './hooks/useExplicitDetect';
+import { useLyricsBackground } from './hooks/useLyricsBackground';
+import { useOnlineLyrics, useAutoLyrics } from './hooks/useOnlineLyrics';
 import { ownedArtists } from './services/recommend';
 import { warmThumbs } from './services/thumbCache';
 import { YouTubePlayerWindow } from './components/YouTubePlayerWindow';
@@ -244,6 +247,15 @@ export default function App() {
   // electronAPI) and invisible until windows actually consume the bus (Phase 1),
   // so mounting it here changes nothing observable today. See publishPlayer.ts.
   usePublishPlayer(player);
+  // Fills the EXPLICIT sign on untagged tracks (lyrics scan always; Deezer lookup
+  // only when opted in) so the RATING filter works without advisory tags.
+  const [onlineExplicit] = useOnlineExplicit();
+  useExplicitDetect(player.playlist, player.updateTrackDetails, onlineExplicit);
+  // Lyrics for the playing song, the next ones queued, then the whole library —
+  // without the LYRICS window open. Same opt-ins as the window's auto-fetch.
+  const [onlineLyricsOn] = useOnlineLyrics();
+  const [autoLyricsOn] = useAutoLyrics();
+  useLyricsBackground(player.playlist, player.currentTrack, player.queue, player.updateTrackDetails, onlineLyricsOn && autoLyricsOn);
   // ENGINE SIDE of the visualizer stream. Streams analyser frames ONLY when a
   // client window subscribes (demand) AND audio plays — neither happens in the
   // single window today, so the loop never runs. See publishVisualizer.ts.

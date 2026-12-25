@@ -19,6 +19,8 @@ import {
   scanArtist,
   collateScans,
   scanCandidates,
+  staleCandidates,
+  byNewest,
   youtubeSearchUrl,
 } from './recommend';
 
@@ -297,6 +299,29 @@ const okGet = (opts: { itunes?: any; search?: any; related?: any } = {}) => asyn
   );
   eq(out.artists.map((a) => a.name), ['Rakim'], 'collate: owned artist dropped, dupes merged');
   eq(out.artists[0].fans, 700, 'collate: keeps the strongest recommendation');
+}
+
+// ---------------------------------------------------------------- background radar
+{
+  const lib = [
+    track('a', 'Nas', 'a'), track('b', 'Nas', 'b'), track('c', 'Portishead', 'c'),
+    track('d', 'Bjork', 'd'), track('Made You Look', 'Nas', 'e'),
+  ];
+  const now = 1_000_000_000;
+  const day = 24 * 3600 * 1000;
+  // Never-scanned first (by track count), then the oldest scan; fresh ones skipped.
+  eq(staleCandidates(lib, {}, 10, day, now), ['Nas', 'Bjork', 'Portishead'], 'stale: all artists, never-scanned by count');
+  eq(staleCandidates(lib, { nas: now - 2 * day, bjork: now - 3 * day }, 10, day, now), ['Portishead', 'Bjork', 'Nas'], 'stale: unscanned, then oldest');
+  eq(staleCandidates(lib, { nas: now - 1000 }, 10, day, now), ['Bjork', 'Portishead'], 'stale: fresh scan skipped');
+  eq(staleCandidates(lib, {}, 1, day, now), ['Nas'], 'stale: honours limit');
+
+  const t = (id: string, rank: number, releaseDate?: string) => ({ id, title: id, artist: 'Nas', rank, releaseDate });
+  eq([t('old', 9, '2001-01-01'), t('none', 99), t('new', 1, '2026-11-01')].sort(byNewest).map((x) => x.id),
+    ['new', 'old', 'none'], 'newest first, undated last');
+
+  // A song imported after the scan drops off without a rescan.
+  const out = collateScans([{ artist: 'Nas', missing: [t('Made You Look', 5), t('Ether', 4)], related: [], notFound: false }] as never, lib);
+  eq(out.tracks.map((x) => x.title), ['Ether'], 'collate: re-diffs against the current library');
 }
 
 // ---------------------------------------------------------------- candidates

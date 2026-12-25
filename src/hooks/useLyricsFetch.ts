@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Track } from '../types';
 import { resolveLyrics, queryFromTrack, isQueryable } from '../services/lyricsFetch';
 import { parseTimestampedLyrics } from '../utils/lrc';
+import { claimLyricsFetch, releaseLyricsFetch } from './useLyricsBackground';
 
 export type LyricsFetchStatus =
   | 'idle'
@@ -126,7 +127,10 @@ export function useLyricsFetch(
   useEffect(() => {
     if (!enabled || !auto || !track || hasLyrics || !canFetch) return;
     if (attempted.current.has(track.id)) return;
-    run(track);
+    // The background job (useLyricsBackground) may already be on this song or
+    // have missed it lately — don't ask LRCLIB twice.
+    if (!claimLyricsFetch(track.id)) return;
+    run(track).finally(() => releaseLyricsFetch(track.id, false));
   }, [enabled, auto, track, hasLyrics, canFetch, run]);
 
   return { status, error, fetchNow, canFetch };
