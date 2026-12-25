@@ -39,9 +39,14 @@ export const useAudioPlayer = () => {
   const [playbackRate, setPlaybackRate] = usePersistentState('brutal-playbackRate', 1);
   const [crossfade, setCrossfade] = usePersistentState('brutal-crossfade', 0);
   const [normalizeVolume, setNormalizeVolume] = usePersistentState('brutal-normalizeVolume', false);
-  // Experimental: stream native files over local-media:// instead of reading
-  // them fully into memory. Off until seeking is verified — see playbackSource.ts.
-  const [streamPlayback, setStreamPlayback] = usePersistentState('brutal-streamPlayback', false);
+  // Stream native files over local-media:// (the default) instead of reading
+  // each one fully into memory before the first sample. Measured on 50–72 MB
+  // FLACs: ready to play in ~50–90 ms streamed vs ~550–700 ms buffered (whole
+  // read + copies), before the IPC hop the buffered path also pays. Seeking a
+  // streamed FLAC took 60–230 ms. See playbackSource.ts.
+  // New key on purpose: the old 'brutal-streamPlayback' stored `false` as the
+  // previous default, which would have kept everyone on the slow path.
+  const [streamPlayback, setStreamPlayback] = usePersistentState('brutal-playFromDisk', true);
   const [sleepDeadline, setSleepDeadline] = React.useState<number | null>(null);
   const [repeatMode, setRepeatMode] = usePersistentState<'none' | 'one' | 'all'>('brutal-repeatMode', 'none');
   

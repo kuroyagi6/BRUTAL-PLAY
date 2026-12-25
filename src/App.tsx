@@ -47,7 +47,7 @@ import { useContextMenu } from './menus/useContextMenu';
 import type { MenuActions } from './menus/types';
 
 // Extracted Components & Utils
-import { SettingsView } from './components/SettingsView';
+import { SettingsView, requestSettingsPage } from './components/SettingsView';
 import { ShortcutsOverlay } from './components/ShortcutsOverlay';
 import { LyricsWindow } from './components/LyricsWindow';
 import { QueueView } from './components/QueueView';
@@ -71,6 +71,9 @@ import { useStations } from './hooks/useStations';
 import { useCloudSources } from './hooks/useCloudSources';
 import { useGoogleDrive } from './hooks/useGoogleDrive';
 import { useYouTube, YOUTUBE_PLAYER_ID } from './hooks/useYouTube';
+import { useDockTransport } from './youtube/useDockTransport';
+import { useYouTubeLinkDrop } from './youtube/useYouTubeLinkDrop';
+import { YouTubeAddDialog } from './youtube/YouTubeAddDialog';
 import { applyFontPreset, DEFAULT_FONT_PRESET } from './theme/fontPresets';
 import { BackgroundsView } from './components/BackgroundsView';
 import { LanguageProvider } from './i18n/LanguageContext';
@@ -172,7 +175,8 @@ export default function App() {
   // Experimental YouTube layer: opt-in, off by default. Embedded-player stack —
   // see hooks/useYouTube.ts. Add dialog opened from the desktop menu (NEW_YOUTUBE).
   const [youtubeEnabled, setYoutubeEnabled] = usePersistentState<boolean>('brutal-youtubeEnabled', false);
-  const [youtubeAddOpen, setYoutubeAddOpen] = React.useState(false);
+  // false = closed; true = open; a string = open on SEARCH with those words.
+  const [youtubeAddOpen, setYoutubeAddOpen] = React.useState<boolean | string>(false);
   // Experimental cloud sources: opt-in, off by default. Shows the Google Drive /
   // iCloud folders already synced to this PC as desktop icons that feed the
   // ordinary folder importer — see hooks/useCloudSources.ts. No cloud API and no
@@ -309,20 +313,6 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [playlist]);
 
-  // Route OS media-session actions (headphone taps: 1=play/pause, 2=next,
-  // 3=prev — Bluetooth AVRCP / wired remotes) into the transport. Contained in
-  // its own hook; see src/hooks/useMediaSession.ts.
-  useMediaSession({
-    currentTrack,
-    isPlaying,
-    progress,
-    duration,
-    togglePlay,
-    playNext,
-    playPrev,
-    seek,
-  });
-
   // The video library — a fully separate layer. It never touches the audio engine
   // above; App composes both and is the only place they meet (music pauses when a
   // video starts, wired at the player's onPlay below).
@@ -434,6 +424,27 @@ export default function App() {
     wires, setYouTubeWireHandler, playWireNode, removeNodeWires,
   });
 
+  // The dock + media keys follow whichever of music and YouTube started last
+  // (src/youtube/useDockTransport.ts); music and YouTube never play together.
+  const dock = useDockTransport(
+    { track: currentTrack ?? null, isPlaying, progress, duration, togglePlay, playNext, playPrev, seek },
+    { isPlaylist: youtube.currentItem?.kind === 'playlist', onSkipEnd: youtube.onYouTubeEnded }
+  );
+
+  // Route OS media-session actions (headphone taps: 1=play/pause, 2=next,
+  // 3=prev — Bluetooth AVRCP / wired remotes) into the transport. Contained in
+  // its own hook; see src/hooks/useMediaSession.ts.
+  useMediaSession({
+    currentTrack: dock.track,
+    isPlaying: dock.isPlaying,
+    progress: dock.progress,
+    duration: dock.duration,
+    togglePlay: dock.togglePlay,
+    playNext: dock.playNext,
+    playPrev: dock.playPrev,
+    seek: dock.seek,
+  });
+
   // Starter examples: the first time the YouTube layer is switched on (and the
   // list is empty), drop in a couple of stable, well-known streams so the desktop
   // isn't blank. Fires only on the off→on transition, so an intentionally-emptied
@@ -443,11 +454,15 @@ export default function App() {
     const was = prevYoutubeEnabled.current;
     prevYoutubeEnabled.current = youtubeEnabled;
     if (youtubeEnabled && !was && youtube.items.length === 0) {
-      youtube.addYouTube('LOFI_RADIO', 'https://www.youtube.com/watch?v=jfKfPfyJRdk');
       youtube.addYouTube('SYNTHWAVE_RADIO', 'https://www.youtube.com/watch?v=4xDzrJKXOOY');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [youtubeEnabled]);
+
+  // Drop a YouTube link from the browser, or Ctrl+V one, to add it as a tile.
+  useYouTubeLinkDrop(youtubeEnabled, (links) => {
+    youtube.addYouTubeMany(links.map((urlOrId) => ({ urlOrId })));
+  });
 
   // ─── Pinned albums/artists ──────────────────────────────────────────────────
   // Albums and artists are derived from tags, not objects the user made, so they
@@ -1013,6 +1028,15 @@ export default function App() {
               isOpen={isSpotlightOpen}
               setIsOpen={setIsSpotlightOpen}
               floating
+              youtube={youtubeEnabled ? {
+                play: (t) => youtube.playYouTubeTarget(t),
+                add: (t) => youtube.addYouTubeMany([{ name: t.name, channel: t.channel, urlOrId: t.kind === 'playlist' ? `https://www.youtube.com/playlist?list=${t.ytId}` : `https://youtu.be/${t.ytId}` }]),
+                has: youtube.hasYouTube,
+                openSettings: () => {
+                  requestSettingsPage('online');
+                  openWindow('settings');
+                },
+              } : undefined}
             />
 
             {/* Import roots as desktop icons (double-click opens an explorer window) */}
@@ -1077,12 +1101,23 @@ export default function App() {
                 positions={iconPositionsResolved}
                 onMove={moveIcon}
                 onOpen={youtube.playYouTube}
-                onAdd={youtube.addYouTube}
                 onRemove={youtube.removeYouTube}
                 onRename={youtube.renameYouTube}
-                addOpen={youtubeAddOpen}
-                onCloseAdd={() => setYoutubeAddOpen(false)}
                 currentItemId={youtube.currentItem?.id ?? null}
+              />
+            )}
+            {youtubeEnabled && youtubeAddOpen !== false && (
+              <YouTubeAddDialog
+                initialQuery={typeof youtubeAddOpen === 'string' ? youtubeAddOpen : ''}
+                onAddMany={youtube.addYouTubeMany}
+                has={youtube.hasYouTube}
+                onPlay={(t) => youtube.playYouTubeTarget(t)}
+                onOpenSettings={() => {
+                  setYoutubeAddOpen(false);
+                  requestSettingsPage('online');
+                  openWindow('settings');
+                }}
+                onClose={() => setYoutubeAddOpen(false)}
               />
             )}
 
@@ -1409,16 +1444,20 @@ export default function App() {
               onSelect={onTaskbarSelect}
               onStart={(x, y) => menu.openAtPoint(x, y, { kind: 'desktop', stationsEnabled, youtubeEnabled })}
               nowPlaying={{
-                track: currentTrack,
-                isPlaying,
-                progress,
-                duration,
-                togglePlay,
-                playNext,
-                playPrev,
-                seek,
-                onToggleDeck: () => onTaskbarSelect('player'),
-                deckActive: (winState.player.open && !winState.player.minimized) || poppedWindows.has('player'),
+                track: dock.track,
+                isPlaying: dock.isPlaying,
+                progress: dock.progress,
+                duration: dock.duration,
+                togglePlay: dock.togglePlay,
+                playNext: dock.playNext,
+                playPrev: dock.playPrev,
+                seek: dock.seek,
+                source: dock.source,
+                // While YouTube has the dock, the widget opens its window instead of STAGE.
+                onToggleDeck: () => onTaskbarSelect(dock.source === 'youtube' ? YOUTUBE_PLAYER_ID : 'player'),
+                deckActive: dock.source === 'youtube'
+                  ? !!winState[YOUTUBE_PLAYER_ID]?.open && !winState[YOUTUBE_PLAYER_ID]?.minimized
+                  : (winState.player.open && !winState.player.minimized) || poppedWindows.has('player'),
               }}
             />
         </div>

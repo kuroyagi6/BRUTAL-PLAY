@@ -20,6 +20,8 @@ export interface TaskbarNowPlaying {
   playNext: () => void;
   playPrev: () => void;
   seek: (time: number) => void;
+  /** What the transport is driving: the music engine, or the YouTube window. */
+  source?: 'music' | 'youtube';
   /** Launch/restore/minimize the Active Deck — the whole widget is its taskbar
    *  chip (transport + scrubber opt out so they keep their own behavior). */
   onToggleDeck: () => void;
@@ -59,7 +61,7 @@ const icon = (node: React.ReactNode, size: number) =>
 // scrubber call stopPropagation so a click on a control does its own thing and
 // never bubbles up to the deck toggle.
 function NowPlaying({
-  track, isPlaying, progress, duration, togglePlay, playNext, playPrev, seek, onToggleDeck, deckActive,
+  track, isPlaying, progress, duration, togglePlay, playNext, playPrev, seek, onToggleDeck, deckActive, source = 'music',
 }: TaskbarNowPlaying) {
   const { t } = useI18n();
   const hasTrack = !!track;
@@ -97,13 +99,18 @@ function NowPlaying({
       }`}
     >
       {/* cover — border follows currentColor (on-accent) when active */}
-      <div className={`w-9 h-9 border-2 bg-brutal-black overflow-hidden shrink-0 flex items-center justify-center ${
+      <div className={`relative w-9 h-9 border-2 bg-brutal-black overflow-hidden shrink-0 flex items-center justify-center ${
         deckActive ? 'border-current' : 'border-brutal-white'
       }`}>
         {track?.coverUrl ? (
           <img src={track.coverUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
         ) : (
           <Disc size={14} className={deckActive ? 'opacity-40' : `text-brutal-white/30 ${isPlaying ? 'animate-spin-slow' : ''}`} />
+        )}
+        {source === 'youtube' && (
+          <span className="absolute left-0 bottom-0 bg-[#C1272D] text-white font-mono text-[7px] leading-none px-0.5 py-px" title="YouTube">
+            YT
+          </span>
         )}
       </div>
 

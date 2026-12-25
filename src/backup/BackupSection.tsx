@@ -1,6 +1,6 @@
 // The BACKUP section of Settings: export everything to one file, import it
 // back. Self-contained: SettingsView only renders <BackupSection />, and this
-// section renders its own wrapper so it sits in the column flow like the others.
+// section renders its own rows so it matches the Settings page around it.
 import React from 'react';
 import { Archive, DownloadCloud, KeyRound, UploadCloud } from 'lucide-react';
 import { FILE_EXTENSION } from './format';
@@ -14,51 +14,49 @@ export function BackupSection() {
   const locked = busy || state.kind === 'confirm';
 
   return (
-    <div className="pt-4 border-t-2 border-brutal-white/10">
-      <p className="font-mono text-[10px] text-brutal-white/30 uppercase mb-3 tracking-widest">BACKUP // РЕЗЕРВ</p>
-      <div className="space-y-3">
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            onClick={() => startExport(includeToken)}
-            disabled={locked}
-            className="p-3 border-2 border-brutal-white/20 hover:border-brutal-neon disabled:opacity-40 disabled:hover:border-brutal-white/20 flex items-center gap-3 font-mono text-xs uppercase transition-colors"
-          >
-            <DownloadCloud size={16} />
-            EXPORT
-          </button>
-          <button
-            onClick={startImport}
-            disabled={locked}
-            className="p-3 border-2 border-brutal-white/20 hover:border-brutal-neon disabled:opacity-40 disabled:hover:border-brutal-white/20 flex items-center gap-3 font-mono text-xs uppercase transition-colors"
-          >
-            <UploadCloud size={16} />
-            IMPORT
-          </button>
+    <div>
+      <div className="flex items-center gap-2 px-5 pt-5 pb-2 text-[11px] uppercase tracking-[0.15em] text-brutal-white/50">
+        <span className="w-2.5 h-[3px] shrink-0 bg-brutal-neon" aria-hidden />
+        BACKUP
+      </div>
+      <div className="flex items-center gap-4 py-3 px-5 border-b border-brutal-white/15">
+        <div className="flex-1 min-w-0">
+          <p className="text-xs font-medium uppercase tracking-[0.06em] flex items-center gap-2">
+            <Archive size={12} className="shrink-0" /> EVERYTHING IN ONE FILE
+          </p>
+          <p className="mt-0.5 text-xs text-brutal-white/50 leading-snug">
+            One {FILE_EXTENSION} file with your library, playlists, wires, covers, videos, thumbnails, wallpapers and
+            settings. Audio and video files on disk are not copied. Importing replaces what is here.
+          </p>
         </div>
-
+        <button type="button" onClick={() => startExport(includeToken)} disabled={locked} className="set-btn">
+          <DownloadCloud size={12} /> EXPORT
+        </button>
+        <button type="button" onClick={startImport} disabled={locked} className="set-btn">
+          <UploadCloud size={12} /> IMPORT
+        </button>
+      </div>
+      <div className="flex items-center gap-4 py-3 pr-5 pl-9 border-b border-brutal-white/15">
+        <div className="flex-1 min-w-0">
+          <p className="text-xs font-medium uppercase tracking-[0.06em] flex items-center gap-2">
+            <KeyRound size={12} className="shrink-0" /> INCLUDE KEYS (GENIUS, YOUTUBE)
+          </p>
+          <p className="mt-0.5 text-xs text-brutal-white/50 leading-snug">Off keeps your Genius token and YouTube key out of the exported file.</p>
+        </div>
         <button
+          type="button"
+          role="switch"
+          aria-checked={includeToken}
+          aria-label="Include Genius token and YouTube key in export"
           onClick={() => setIncludeToken(!includeToken)}
           disabled={locked}
-          className={`w-full p-2 border-2 flex items-center justify-between font-mono text-[10px] uppercase transition-colors disabled:opacity-40 ${
-            includeToken ? 'border-brutal-neon text-brutal-neon' : 'border-brutal-white/20 hover:border-brutal-neon'
-          }`}
+          className="set-stamp disabled:opacity-40"
         >
-          <span className="flex items-center gap-2">
-            <KeyRound size={12} />
-            INCLUDE_GENIUS_TOKEN_IN_EXPORT
-          </span>
-          <span className="font-display">{includeToken ? 'ON' : 'OFF'}</span>
+          {includeToken ? 'ON' : 'OFF'}
         </button>
-
+      </div>
+      <div className="px-5 pt-3 empty:hidden">
         <BackupStatus backup={backup} />
-
-        <p className="font-mono text-[10px] text-brutal-white/40 uppercase flex items-start gap-2">
-          <Archive size={12} className="shrink-0 mt-px" />
-          <span>
-            ONE {FILE_EXTENSION} FILE: LIBRARY, PLAYLISTS, WIRES, COVERS, VIDEOS, THUMBNAILS, WALLPAPERS, SETTINGS.
-            AUDIO/VIDEO FILES ON DISK ARE NOT COPIED. IMPORT REPLACES WHAT IS HERE.
-          </span>
-        </p>
       </div>
     </div>
   );

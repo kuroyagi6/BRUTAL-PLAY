@@ -2,6 +2,7 @@ import React from 'react';
 import { Youtube, ListVideo, ExternalLink } from 'lucide-react';
 import type { YouTubeItem } from '../types';
 import { youTubeEmbedUrl, youTubeWatchUrl } from '../utils/youtube';
+import { publishYt, resetYt, setYtSender, type YtFunc } from '../youtube/ytTransport';
 
 // The single YouTube player window. Plays through YouTube's OWN embedded player
 // via a plain <iframe> (the reliable path — verified to render) with
@@ -74,6 +75,29 @@ export const YouTubePlayerWindow: React.FC<YouTubePlayerWindowProps> = ({ item, 
         return;
       }
 
+      // Share what the player reports with the dock + media keys (ytTransport).
+      const info = msg?.info;
+      if (info && typeof info === 'object') {
+        const patch: Record<string, unknown> = {};
+        if (typeof info.currentTime === 'number') patch.currentTime = info.currentTime;
+        if (typeof info.duration === 'number' && info.duration > 0) patch.duration = info.duration;
+        const vd = info.videoData;
+        if (vd && typeof vd === 'object') {
+          if (typeof vd.title === 'string' && vd.title) patch.title = vd.title;
+          if (typeof vd.author === 'string') patch.channel = vd.author;
+          if (typeof vd.video_id === 'string') patch.videoId = vd.video_id;
+        }
+        if (typeof info.playerState === 'number') {
+          if (info.playerState === 1) {
+            patch.playing = true;
+            patch.owner = 'youtube';
+          } else if (info.playerState === 2 || info.playerState === 0) {
+            patch.playing = false;
+          }
+        }
+        publishYt(patch);
+      }
+
       const state =
         msg?.info?.playerState ?? (msg?.event === 'onStateChange' ? msg?.info : undefined);
       if (typeof state !== 'number') return;
@@ -105,7 +129,18 @@ export const YouTubePlayerWindow: React.FC<YouTubePlayerWindowProps> = ({ item, 
     // In case the iframe already loaded before this listener attached.
     const kick = window.setTimeout(register, 800);
 
+    // The dock + media keys drive the player through this (IFrame API commands).
+    publishYt({ active: true, playing: true, owner: 'youtube', title: item.name, channel: '', videoId: item.kind === 'video' ? item.ytId : '', currentTime: 0, duration: 0 });
+    setYtSender((func: YtFunc, args: unknown[]) => {
+      iframe.contentWindow?.postMessage(
+        JSON.stringify({ event: 'command', func, args, id: item.id, channel: 'widget' }),
+        'https://www.youtube.com'
+      );
+    });
+
     return () => {
+      setYtSender(null);
+      resetYt();
       window.removeEventListener('message', onMessage);
       iframe.removeEventListener('load', register);
       clearTimeout(kick);

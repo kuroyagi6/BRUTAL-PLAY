@@ -29,7 +29,7 @@ export const EMPTY_SNAPSHOT: PlayerSnapshot = {
   playbackRate: 1,
   crossfade: 0,
   normalizeVolume: false,
-  streamPlayback: false,
+  streamPlayback: true,
   sleepDeadline: null,
   eq: { bass: 0, mid: 0, treble: 0 },
   distortion: 0,

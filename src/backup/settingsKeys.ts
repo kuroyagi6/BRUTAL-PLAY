@@ -8,11 +8,11 @@
 export const SETTINGS_PREFIX = 'brutal-';
 
 /**
- * Secrets: left out unless the user ticks the box on export. The Genius Client
- * Access Token (useGenius.ts GENIUS_TOKEN_KEY) is the only credential the
- * renderer keeps; Google Drive tokens live in the backend, not in here.
+ * Secrets: left out unless the user ticks the box on export: the Genius Client
+ * Access Token (useGenius.ts GENIUS_TOKEN_KEY) and the YouTube Data API key
+ * (youtube/ytApi.ts YT_API_KEY) are the credentials the renderer keeps; Google Drive tokens live in the backend, not in here.
  */
-export const SECRET_KEYS = ['brutal-geniusToken'];
+export const SECRET_KEYS = ['brutal-geniusToken', 'brutal-youtubeApiKey'];
 
 /** Per-install state that must never travel: the "import your backup" hint flag. */
 export const HINT_DONE_KEY = 'brutal-backupHintDone';

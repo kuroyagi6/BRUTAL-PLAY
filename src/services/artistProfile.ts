@@ -21,6 +21,9 @@ export const ALLOWED_HOSTS = [
   'lrclib.net',
   // RADAR's track source (services/recommend.ts).
   'itunes.apple.com',
+  // YouTube: oEmbed names for pasted links, and Data API search (src/youtube/ytApi.ts).
+  'www.youtube.com',
+  'www.googleapis.com',
   // Lyric ANNOTATIONS for the MEANING corner (services/geniusMeaning.ts). The
   // only host requiring a credential; main attaches the user's own token.
   'api.genius.com',

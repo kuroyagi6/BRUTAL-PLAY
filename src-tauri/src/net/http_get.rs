@@ -1,6 +1,6 @@
 //! Port of electron/httpGet.cjs: an allowlisted, throttled JSON fetcher for the
 //! online lookup features (artist profiles, artist photos, synced lyrics,
-//! RADAR, Genius annotations).
+//! RADAR, Genius annotations, YouTube names + search).
 //!
 //! It lives in the backend because these APIs reject or discourage requests
 //! without a descriptive User-Agent (a header the webview can't set), and
@@ -38,7 +38,7 @@ const fn host(gap_ms: u64) -> HostConfig {
 }
 
 /// The allowlist, with the reasoning from httpGet.cjs.
-pub const HOSTS: [(&str, HostConfig); 7] = [
+pub const HOSTS: [(&str, HostConfig); 9] = [
     // MusicBrainz asks for <=1 req/sec, and enforces it with 503s.
     ("musicbrainz.org", host(1100)),
     // Wikimedia is happy with far more than we send; stay polite anyway.
@@ -51,6 +51,11 @@ pub const HOSTS: [(&str, HostConfig); 7] = [
     // Apple documents ~20 calls/minute for the Search API and answers 403 past
     // it. 3.1s keeps us just under. RADAR's track source.
     ("itunes.apple.com", host(3100)),
+    // YouTube oEmbed: names for pasted links, no key. Politeness spacing only.
+    ("www.youtube.com", host(150)),
+    // YouTube Data API v3 (search, playlist contents) with the user's own key,
+    // passed in the query string as Google requires. Quota is Google's, per key.
+    ("www.googleapis.com", host(100)),
     // Genius, for lyric ANNOTATIONS only (the MEANING corner). The only host
     // needing credentials: the user's own Client Access Token, per call.
     (
@@ -369,6 +374,8 @@ mod tests {
                 ("api.deezer.com", 120, false),
                 ("lrclib.net", 200, false),
                 ("itunes.apple.com", 3100, false),
+                ("www.youtube.com", 150, false),
+                ("www.googleapis.com", 100, false),
                 ("api.genius.com", 250, true),
             ]
         );

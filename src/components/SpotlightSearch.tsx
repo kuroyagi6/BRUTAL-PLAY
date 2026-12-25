@@ -6,6 +6,30 @@ import type { View } from './LibraryView';
 import { matchFieldsPrepared, prepareQuery } from '../utils/fuzzy';
 import { useOnlineArtist } from '../hooks/useOnlineArtist';
 import { useArtistImages } from '../hooks/useArtistImages';
+import { useYouTubeSearch } from '../youtube/useYouTubeSearch';
+import { formatDuration, formatViews, type YtResult } from '../youtube/ytApi';
+
+/** A YouTube video/playlist picked from Spotlight. */
+export interface SpotlightYtTarget {
+  kind: 'video' | 'playlist';
+  ytId: string;
+  name: string;
+  channel: string;
+}
+
+/** Present only while the YouTube layer is on: adds the "Search YouTube" row,
+ *  the `yt ` prefix and the YouTube results mode. */
+export interface SpotlightYouTube {
+  play: (t: SpotlightYtTarget) => void;
+  add: (t: SpotlightYtTarget) => void;
+  has: (kind: 'video' | 'playlist', ytId: string) => boolean;
+  openSettings: () => void;
+}
+
+const YT_PREFIX = /^yt\s+/i;
+const ytWebSearch = (q: string) =>
+  window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`, '_blank', 'noopener');
+const ytTarget = (r: YtResult): SpotlightYtTarget => ({ kind: r.kind, ytId: r.ytId, name: r.title, channel: r.channel });
 
 interface SpotlightSearchProps {
   playlist: Track[];
@@ -27,6 +51,7 @@ interface SpotlightSearchProps {
    * Off for the mobile layout, where the bar sits in normal flow.
    */
   floating?: boolean;
+  youtube?: SpotlightYouTube;
 }
 
 const basename = (p: string) => {
@@ -125,7 +150,83 @@ const ResultAvatar: React.FC<{ src?: string; icon: React.ReactNode }> = ({ src, 
   );
 };
 
-export const SpotlightSearch: React.FC<SpotlightSearchProps> = ({
+/** Spotlight's YouTube mode body: hint → loading → results (or why not). */
+const YouTubeResults = ({
+  query, stale, search, items, activeIndex, setActiveIndex, has, onPick, onAdd, onOpenSettings,
+}: {
+  query: string;
+  stale: boolean;
+  search: ReturnType<typeof useYouTubeSearch>;
+  items: YtResult[];
+  activeIndex: number;
+  setActiveIndex: (i: number) => void;
+  has: SpotlightYouTube['has'];
+  onPick: (r: YtResult) => void;
+  onAdd: (r: YtResult) => void;
+  onOpenSettings: () => void;
+}) => {
+  const note = 'font-mono text-[10px] text-brutal-white/45 uppercase text-center py-6 px-4 leading-relaxed';
+  if (!search.hasKey) {
+    return (
+      <div className={note}>
+        YouTube search needs your free key, added once in Settings → Online.
+        <br />
+        Until then, Enter opens YouTube's search in your browser.
+        <div className="mt-3">
+          <button type="button" onClick={onOpenSettings} className="set-key">OPEN SETTINGS</button>
+        </div>
+      </div>
+    );
+  }
+  if (!query) return <p className={note}>Type what to look for on YouTube, then press Enter.</p>;
+  if (stale) return <p className={note}>Press Enter to search YouTube for “{query}”.</p>;
+  if (search.loading) return <p className={note}>Searching YouTube…</p>;
+  if (search.error) return <p className={`${note} !text-[#ff6b6b]`}>{search.error}</p>;
+  if (!items.length) return <p className={note}>Nothing on YouTube for “{query}”.</p>;
+  return (
+    <>
+      <h4 className="font-mono text-[9px] tracking-[0.2em] text-brutal-neon/70 uppercase px-2 pb-1.5">On YouTube</h4>
+      {items.map((r, i) => {
+        const sel = i === activeIndex;
+        const saved = has(r.kind, r.ytId);
+        const meta = [r.channel, r.kind === 'video' ? formatViews(r.views) : r.count !== undefined ? `Playlist · ${r.count} videos` : 'Playlist']
+          .filter(Boolean)
+          .join(' · ');
+        return (
+          <div
+            key={`${r.kind}:${r.ytId}`}
+            data-search-index={i}
+            onMouseEnter={() => setActiveIndex(i)}
+            onClick={(e: React.MouseEvent) => (e.ctrlKey || e.metaKey ? onAdd(r) : onPick(r))}
+            className={`flex items-center gap-3 px-2 py-1.5 cursor-pointer border-l-2 transition-colors ${
+              sel ? 'bg-brutal-neon/12 border-brutal-neon' : 'border-transparent hover:bg-brutal-white/5'
+            }`}
+          >
+            <div className="relative w-12 h-7 shrink-0 bg-brutal-white/10 overflow-hidden">
+              {r.thumb && <img src={r.thumb} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" loading="lazy" />}
+              <span className="absolute right-0 bottom-0 bg-black/80 text-white text-[8px] leading-none px-0.5 py-px">
+                {r.kind === 'playlist' ? 'LIST' : formatDuration(r.duration)}
+              </span>
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="font-bold truncate text-xs text-brutal-white">{r.title}</p>
+              <p className="font-mono text-[9px] uppercase truncate text-brutal-white/40">{meta}</p>
+            </div>
+            {saved && <span className="font-mono text-[8px] uppercase tracking-widest text-brutal-white/40 shrink-0">ON DESKTOP</span>}
+            {sel && <span className="font-mono text-[10px] text-brutal-neon shrink-0">↵</span>}
+          </div>
+        );
+      })}
+      <div className="mt-2 pt-2 px-2 border-t border-brutal-white/15 flex gap-4 font-mono text-[9px] uppercase text-brutal-white/45">
+        <span><kbd className="border border-brutal-white/25 px-1">Enter</kbd> play</span>
+        <span><kbd className="border border-brutal-white/25 px-1">Ctrl+Enter</kbd> add to desktop</span>
+        <span><kbd className="border border-brutal-white/25 px-1">Esc</kbd> back to library</span>
+      </div>
+    </>
+  );
+};
+
+export const SpotlightSearch = ({
   playlist,
   userPlaylists,
   importedFolders,
@@ -140,7 +241,8 @@ export const SpotlightSearch: React.FC<SpotlightSearchProps> = ({
   isOpen,
   setIsOpen,
   floating = false,
-}) => {
+  youtube,
+}: SpotlightSearchProps) => {
   const [searchVal, setSearchVal] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -169,6 +271,8 @@ export const SpotlightSearch: React.FC<SpotlightSearchProps> = ({
     if (isOpen) {
       setSearchVal('');
       setActiveIndex(0);
+      setYtMode(false);
+      yt.clear();
       // Timeout to ensure modal has mounted and is visible before focusing
       const timer = setTimeout(() => {
         inputRef.current?.focus();
@@ -178,6 +282,27 @@ export const SpotlightSearch: React.FC<SpotlightSearchProps> = ({
   }, [isOpen]);
 
   const query = useMemo(() => searchVal.trim(), [searchVal]);
+
+  // ── YouTube mode ──────────────────────────────────────────────────────────
+  // Entered with Tab, the "Search YouTube" row, or by typing "yt " first. It
+  // only searches on Enter (each search spends 1 of ~100 daily on the key).
+  const yt = useYouTubeSearch();
+  const [ytMode, setYtMode] = useState(false);
+  const ytPrefixed = YT_PREFIX.test(searchVal);
+  const inYt = !!youtube && (ytMode || ytPrefixed);
+  const ytQuery = ytPrefixed ? searchVal.replace(YT_PREFIX, '').trim() : query;
+  const ytStale = inYt && !!ytQuery && ytQuery !== yt.query;
+  const ytItems = inYt && !ytStale ? yt.results : [];
+  /** Run (or re-run) the YouTube search for the current words. */
+  const startYt = (q: string) => {
+    setYtMode(true);
+    setActiveIndex(0);
+    if (!q) return;
+    if (yt.hasKey) yt.run(q);
+    else ytWebSearch(q);
+  };
+  /** The "Search YouTube for …" row sits after the library results. */
+  const hasYtRow = !!youtube && !!query && !inYt;
 
   /**
    * Everything derived from the library that does NOT depend on the query,
@@ -405,6 +530,9 @@ export const SpotlightSearch: React.FC<SpotlightSearchProps> = ({
     // re-render (and avatars appear) as the prefetch fills the cache in.
   }, [query, playlist, index, userPlaylists, importedFolders, playTrack, setSelectedAlbum, setSelectedArtist, setSelectedGenre, setSelectedFolder, setSelectedPlaylist, setView, openWindow, artistImages]);
 
+  // Arrow keys walk the library results plus the trailing "Search YouTube" row.
+  const navCount = filteredItems.length + (hasYtRow ? 1 : 0);
+
   // Keep selected item visible when navigating with arrow keys
   useEffect(() => {
     if (resultsContainerRef.current) {
@@ -425,28 +553,65 @@ export const SpotlightSearch: React.FC<SpotlightSearchProps> = ({
         }
       }
     }
-  }, [activeIndex]);
+  }, [activeIndex, inYt]);
 
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!isOpen) return;
 
+      if (inYt) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          const n = ytItems.length;
+          setActiveIndex((prev) => (n ? (prev + (e.key === 'ArrowDown' ? 1 : n - 1)) % n : 0));
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          if (ytStale || !ytItems.length) {
+            startYt(ytQuery);
+          } else if (ytItems[activeIndex]) {
+            const t = ytTarget(ytItems[activeIndex]);
+            if (e.ctrlKey || e.metaKey) {
+              youtube!.add(t);
+              setActiveIndex((i) => i); // re-render the ON DESKTOP mark
+            } else {
+              youtube!.play(t);
+              setIsOpen(false);
+            }
+          }
+        } else if (e.key === 'Escape' || e.key === 'Tab') {
+          // Back to library results, keeping the words.
+          e.preventDefault();
+          setYtMode(false);
+          if (ytPrefixed) setSearchVal(searchVal.replace(YT_PREFIX, ''));
+          setActiveIndex(0);
+        }
+        return;
+      }
+
+      if (e.key === 'Tab' && youtube && query) {
+        e.preventDefault();
+        startYt(query);
+        return;
+      }
+
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         setActiveIndex((prev) =>
-          filteredItems.length > 0 ? (prev + 1) % filteredItems.length : 0
+          navCount > 0 ? (prev + 1) % navCount : 0
         );
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         setActiveIndex((prev) =>
-          filteredItems.length > 0
-            ? (prev - 1 + filteredItems.length) % filteredItems.length
+          navCount > 0
+            ? (prev - 1 + navCount) % navCount
             : 0
         );
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        if (filteredItems[activeIndex]) {
+        if (hasYtRow && activeIndex === filteredItems.length) {
+          startYt(query);
+        } else if (filteredItems[activeIndex]) {
           filteredItems[activeIndex].action();
           setIsOpen(false);
         }
@@ -458,7 +623,8 @@ export const SpotlightSearch: React.FC<SpotlightSearchProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, filteredItems, activeIndex, setIsOpen]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, filteredItems, activeIndex, setIsOpen, inYt, ytItems, ytStale, ytQuery, ytPrefixed, searchVal, query, youtube, yt.hasKey]);
 
   // Group items by type for nice category presentation. `filteredItems` is
   // already grouped and ranked, so insertion order preserves that ranking.
@@ -502,7 +668,11 @@ export const SpotlightSearch: React.FC<SpotlightSearchProps> = ({
           </div>
         ) : (
           <div className="p-3 border-2 border-brutal-neon/70 bg-brutal-black/75 backdrop-blur-xl flex items-center gap-3">
-            <Search className="text-brutal-neon shrink-0" size={18} />
+            {inYt ? (
+              <span className="shrink-0 bg-[#C1272D] text-white text-[10px] tracking-[0.1em] px-1.5 py-0.5">YOUTUBE</span>
+            ) : (
+              <Search className="text-brutal-neon shrink-0" size={18} />
+            )}
             <input
               ref={inputRef}
               type="text"
@@ -511,7 +681,7 @@ export const SpotlightSearch: React.FC<SpotlightSearchProps> = ({
                 setSearchVal(e.target.value);
                 setActiveIndex(0);
               }}
-              placeholder="SEARCH TRACKS, ALBUMS, ARTISTS, FOLDERS..."
+              placeholder={inYt ? 'SEARCH YOUTUBE, THEN PRESS ENTER' : youtube ? 'SEARCH YOUR MUSIC (TYPE YT FOR YOUTUBE)' : 'SEARCH TRACKS, ALBUMS, ARTISTS, FOLDERS...'}
               className="flex-1 min-w-0 bg-transparent border-none text-brutal-white font-mono text-sm uppercase outline-none placeholder:text-brutal-white/25 select-text"
             />
             {searchVal && (
@@ -531,7 +701,7 @@ export const SpotlightSearch: React.FC<SpotlightSearchProps> = ({
 
         {/* Results drop down from the widget itself — no full-screen takeover. */}
         <AnimatePresence>
-          {isOpen && query && (
+          {isOpen && (query || inYt) && (
             <motion.div
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
@@ -540,7 +710,29 @@ export const SpotlightSearch: React.FC<SpotlightSearchProps> = ({
               className="absolute left-0 right-0 top-full mt-2 border-2 border-brutal-white/15 bg-brutal-black/75 backdrop-blur-2xl overflow-hidden"
             >
               <div ref={resultsContainerRef} className="overflow-y-auto custom-scrollbar p-2 max-h-[46vh]">
-                {filteredItems.length === 0 ? (
+                {inYt ? (
+                  <YouTubeResults
+                    query={ytQuery}
+                    stale={ytStale}
+                    search={yt}
+                    items={ytItems}
+                    activeIndex={activeIndex}
+                    setActiveIndex={setActiveIndex}
+                    has={youtube!.has}
+                    onPick={(r) => {
+                      youtube!.play(ytTarget(r));
+                      setIsOpen(false);
+                    }}
+                    onAdd={(r) => {
+                      youtube!.add(ytTarget(r));
+                      setActiveIndex((i) => i);
+                    }}
+                    onOpenSettings={() => {
+                      setIsOpen(false);
+                      youtube!.openSettings();
+                    }}
+                  />
+                ) : filteredItems.length === 0 ? (
                   <p className="font-mono text-[10px] text-brutal-white/40 uppercase text-center py-8">
                     No matches for “{query}”
                   </p>
@@ -594,6 +786,22 @@ export const SpotlightSearch: React.FC<SpotlightSearchProps> = ({
                         </div>
                       </div>
                     ))}
+                  </div>
+                )}
+                {hasYtRow && (
+                  <div
+                    data-search-index={filteredItems.length}
+                    onMouseEnter={() => setActiveIndex(filteredItems.length)}
+                    onClick={() => startYt(query)}
+                    className={`mt-2 flex items-center gap-3 px-2 py-2 cursor-pointer border-t border-brutal-white/15 border-l-2 transition-colors ${
+                      activeIndex === filteredItems.length ? 'bg-brutal-neon/12 border-l-brutal-neon' : 'border-l-transparent hover:bg-brutal-white/5'
+                    }`}
+                  >
+                    <span className="shrink-0 bg-[#C1272D] text-white text-[10px] tracking-[0.1em] px-1.5 py-0.5">YT</span>
+                    <span className="flex-1 min-w-0 truncate text-xs text-brutal-white">
+                      {yt.hasKey ? 'Search YouTube for' : 'Open YouTube search for'} “{query}”
+                    </span>
+                    <kbd className="shrink-0 font-mono text-[9px] text-brutal-white/50 border border-brutal-white/25 px-1.5 py-0.5">TAB</kbd>
                   </div>
                 )}
               </div>

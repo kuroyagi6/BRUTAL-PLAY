@@ -2,6 +2,7 @@ import React from 'react';
 import { usePersistentState } from './usePersistentState';
 import type { YouTubeItem } from '../types';
 import { parseYouTube } from '../utils/youtube';
+import { lookupTitle } from '../youtube/ytApi';
 import { nextNode, type NodeRef, type Wire } from '../audio/wires';
 import type { WinRuntime } from './useWindowManager';
 
@@ -24,8 +25,16 @@ const newId = () => `yt_${Date.now().toString(36)}_${(idCounter++).toString(36)}
 
 export interface YouTubeApi {
   items: YouTubeItem[];
-  /** Parse a pasted URL/id and save it. Returns true if it was a valid target. */
-  addYouTube: (name: string, urlOrId: string) => boolean;
+  /** Parse a pasted URL/id and save it. Returns true if it was a valid target
+   *  (also when it was already saved). An empty name is filled in from YouTube. */
+  addYouTube: (name: string, urlOrId: string, channel?: string) => boolean;
+  /** Add several at once (pasted lines, dropped links, search picks). Returns how
+   *  many were new; invalid and already-saved ones are skipped. */
+  addYouTubeMany: (entries: { name?: string; urlOrId: string; channel?: string }[]) => number;
+  /** Is this video/playlist already on the desktop? */
+  hasYouTube: (kind: YouTubeItem['kind'], ytId: string) => boolean;
+  /** Play a video/playlist straight away, saving it first if it isn't saved. */
+  playYouTubeTarget: (target: { kind: YouTubeItem['kind']; ytId: string; name?: string; channel?: string }, keep?: boolean) => void;
   removeYouTube: (id: string) => void;
   renameYouTube: (id: string, name: string) => void;
   /** The item currently loaded in the player window, or null. */
@@ -60,6 +69,10 @@ interface YouTubeDeps {
   removeNodeWires: (node: NodeRef) => void;
 }
 
+const placeholderName = (kind: YouTubeItem['kind']) => (kind === 'playlist' ? 'PLAYLIST' : 'VIDEO');
+/** Saved without a real name (the old default, or before the lookup answered). */
+const isPlaceholder = (i: YouTubeItem) => i.name === placeholderName(i.kind);
+
 /** A youtube item's stable wire-graph node. */
 const youtubeNodeOf = (id: string): NodeRef => ({ kind: 'youtube', key: id });
 
@@ -67,6 +80,8 @@ export function useYouTube(deps: YouTubeDeps): YouTubeApi {
   const { setWinState, isPlaying, togglePlay, wires, setYouTubeWireHandler, playWireNode, removeNodeWires } = deps;
   const [items, setItems] = usePersistentState<YouTubeItem[]>(STORAGE_KEY, []);
   const [currentId, setCurrentId] = React.useState<string | null>(null);
+  // A search result played without saving it: lives only while it's loaded.
+  const [transient, setTransient] = React.useState<YouTubeItem | null>(null);
 
   // When a youtube item plays as part of a wire chain (or was double-clicked),
   // this holds its node so the item's end can follow the wire onward. Kept in a
@@ -76,22 +91,77 @@ export function useYouTube(deps: YouTubeDeps): YouTubeApi {
   const wiresRef = React.useRef(wires);
   wiresRef.current = wires;
 
-  const addYouTube = React.useCallback(
-    (name: string, urlOrId: string) => {
-      const parsed = parseYouTube(urlOrId);
-      if (!parsed) return false;
-      const item: YouTubeItem = {
-        id: newId(),
-        name: name.trim() || (parsed.kind === 'playlist' ? 'PLAYLIST' : 'VIDEO'),
-        kind: parsed.kind,
-        ytId: parsed.ytId,
-        createdAt: Date.now(),
-      };
-      setItems((prev) => [...prev, item]);
-      return true;
+  const itemsRef = React.useRef(items);
+  itemsRef.current = items;
+
+  // Ask YouTube for real names of items saved under a placeholder. Only renames
+  // while the placeholder is still there, so a name the user typed meanwhile wins.
+  const fillTitle = React.useCallback(
+    (item: YouTubeItem) => {
+      void lookupTitle(item).then((meta) => {
+        if (!meta) return;
+        setItems((prev) =>
+          prev.map((i) =>
+            i.id === item.id && isPlaceholder(i)
+              ? { ...i, name: meta.title, channel: i.channel || meta.channel }
+              : i
+          )
+        );
+      });
     },
     [setItems]
   );
+
+  const addYouTubeMany = React.useCallback(
+    (entries: { name?: string; urlOrId: string; channel?: string }[]) => {
+      const seen = new Set(itemsRef.current.map((i) => `${i.kind}:${i.ytId}`));
+      const fresh: YouTubeItem[] = [];
+      for (const e of entries) {
+        const parsed = parseYouTube(e.urlOrId);
+        if (!parsed) continue;
+        const k = `${parsed.kind}:${parsed.ytId}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        fresh.push({
+          id: newId(),
+          name: (e.name || '').trim() || placeholderName(parsed.kind),
+          kind: parsed.kind,
+          ytId: parsed.ytId,
+          channel: e.channel || undefined,
+          createdAt: Date.now(),
+        });
+      }
+      if (fresh.length) {
+        itemsRef.current = [...itemsRef.current, ...fresh];
+        setItems((prev) => [...prev, ...fresh]);
+        fresh.filter(isPlaceholder).forEach(fillTitle);
+      }
+      return fresh.length;
+    },
+    [setItems, fillTitle]
+  );
+
+  const addYouTube = React.useCallback(
+    (name: string, urlOrId: string, channel?: string) => {
+      if (!parseYouTube(urlOrId)) return false;
+      addYouTubeMany([{ name, urlOrId, channel }]);
+      return true;
+    },
+    [addYouTubeMany]
+  );
+
+  const hasYouTube = React.useCallback(
+    (kind: YouTubeItem['kind'], ytId: string) => itemsRef.current.some((i) => i.kind === kind && i.ytId === ytId),
+    []
+  );
+
+  // Older tiles saved before names were looked up: name them once.
+  const backfilled = React.useRef(false);
+  React.useEffect(() => {
+    if (backfilled.current) return;
+    backfilled.current = true;
+    items.filter(isPlaceholder).forEach(fillTitle);
+  }, [items, fillTitle]);
 
   const closePlayer = React.useCallback(() => {
     chainNodeRef.current = null;
@@ -144,10 +214,40 @@ export function useYouTube(deps: YouTubeDeps): YouTubeApi {
 
   const playYouTube = React.useCallback((id: string) => showItem(id), [showItem]);
 
+  // Play from search: an item already saved plays as itself (so wires off it
+  // still work); otherwise it's saved first, as a tile, when `keep` is set, or
+  // played as a temporary entry that isn't kept when not.
+  const playYouTubeTarget = React.useCallback(
+    (t: { kind: YouTubeItem['kind']; ytId: string; name?: string; channel?: string }, keep = false) => {
+      const existing = itemsRef.current.find((i) => i.kind === t.kind && i.ytId === t.ytId);
+      if (existing) {
+        showItem(existing.id);
+        return;
+      }
+      const item: YouTubeItem = {
+        id: newId(),
+        name: (t.name || '').trim() || placeholderName(t.kind),
+        kind: t.kind,
+        ytId: t.ytId,
+        channel: t.channel || undefined,
+        createdAt: Date.now(),
+      };
+      if (keep) {
+        itemsRef.current = [...itemsRef.current, item];
+        setItems((prev) => [...prev, item]);
+        showItem(item.id);
+      } else {
+        setTransient(item);
+        setCurrentId(item.id);
+        chainNodeRef.current = null; // not on the desktop, so no wires off it
+        setWinState((s) => ({ ...s, [YOUTUBE_PLAYER_ID]: { open: true, minimized: false } }));
+      }
+    },
+    [showItem, setItems, setWinState]
+  );
+
   // Wire handoff INTO a youtube node (the engine calls this). Returns false if the
   // node has no matching item, so the engine can fall through to its normal wrap.
-  const itemsRef = React.useRef(items);
-  itemsRef.current = items;
   const playYouTubeNode = React.useCallback(
     (node: NodeRef): boolean => {
       if (!itemsRef.current.some((i) => i.id === node.key)) return false;
@@ -186,8 +286,8 @@ export function useYouTube(deps: YouTubeDeps): YouTubeApi {
   }, [isPlaying, togglePlay]);
 
   const currentItem = React.useMemo(
-    () => items.find((i) => i.id === currentId) ?? null,
-    [items, currentId]
+    () => items.find((i) => i.id === currentId) ?? (transient?.id === currentId ? transient : null),
+    [items, currentId, transient]
   );
 
   const resetYouTube = React.useCallback(() => {
@@ -197,6 +297,9 @@ export function useYouTube(deps: YouTubeDeps): YouTubeApi {
   return {
     items,
     addYouTube,
+    addYouTubeMany,
+    hasYouTube,
+    playYouTubeTarget,
     removeYouTube,
     renameYouTube,
     currentItem,

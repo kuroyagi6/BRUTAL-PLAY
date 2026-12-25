@@ -29,7 +29,7 @@ export const STRINGS: Record<string, Entry> = {
   'menu.newPlaylist': { en: 'NEW PLAYLIST', ru: 'НОВЫЙ ПЛЕЙЛИСТ' },
   'menu.autoMix': { en: 'AUTO MIX', ru: 'АВТО МИКС' },
   'menu.newStation': { en: 'NEW STATION', ru: 'НОВАЯ СТАНЦИЯ' },
-  'menu.newYouTube': { en: 'NEW YOUTUBE', ru: 'НОВЫЙ YOUTUBE' },
+  'menu.newYouTube': { en: 'ADD FROM YOUTUBE', ru: 'ДОБАВИТЬ ИЗ YOUTUBE' },
   'menu.resetLayout': { en: 'RESET LAYOUT', ru: 'СБРОС МАКЕТА' },
   'menu.wallpaper': { en: 'CHANGE WALLPAPER', ru: 'СМЕНИТЬ ОБОИ' },
   'menu.settings': { en: 'SETTINGS', ru: 'НАСТРОЙКИ' },

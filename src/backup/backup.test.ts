@@ -307,7 +307,7 @@ class FakeStorage implements StorageLike {
   const plain = collectSettings(src, { includeSecrets: false });
   check('settings: only brutal- keys, sorted', JSON.stringify(plain.items.map(([k]) => k)) === '["brutal-eq","brutal-volume"]');
   check('settings: token omitted by default and listed', JSON.stringify(plain.omitted) === '["brutal-geniusToken"]');
-  check('settings: secret list is the Genius token', JSON.stringify(SECRET_KEYS) === '["brutal-geniusToken"]');
+  check('settings: secret list is the Genius token + YouTube key', JSON.stringify(SECRET_KEYS) === '["brutal-geniusToken","brutal-youtubeApiKey"]');
   const withToken = collectSettings(src, { includeSecrets: true });
   check('settings: token included when asked', withToken.items.some(([k, v]) => k === 'brutal-geniusToken' && v === 'SECRET') && withToken.omitted.length === 0);
   check('settings: hint flag never exported', !withToken.items.some(([k]) => k === HINT_DONE_KEY));

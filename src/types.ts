@@ -114,6 +114,8 @@ export interface YouTubeItem {
   kind: 'video' | 'playlist';
   /** YouTube video id or playlist id (see `kind`). */
   ytId: string;
+  /** Uploader, when known (from search or the automatic title lookup). */
+  channel?: string;
   createdAt: number;
 }
 

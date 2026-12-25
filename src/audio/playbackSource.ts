@@ -2,16 +2,17 @@
 //
 // Two strategies, selected by PlaybackMode:
 //
-//   'buffer' (default) — read the whole native file over IPC and hand the
-//     element an in-memory blob: URL. Blob URLs are natively seekable, so
-//     scrubbing can never hit a range-request bug. Costs RAM and a full read
-//     on every track change, proportional to file size.
-//
-//   'stream' — hand the element the local-media:// URL and let Chromium's
+//   'stream' (default) — hand the element the local-media:// URL and let the
 //     media loader fetch byte ranges on demand, like a real media player.
-//     Constant memory, instant track change. Depends on the protocol handler
-//     in electron/main.cjs returning correct 206 responses with strong
-//     validators; get that wrong and seeking breaks.
+//     Constant memory, near-instant start: a 72 MB FLAC was ready in ~90 ms.
+//     The protocol handler (src-tauri/src/media/protocol.rs) answers each
+//     range with at most 2 MB and strong validators, which seeking relies on.
+//
+//   'buffer' — read the whole native file over IPC and hand the element an
+//     in-memory blob: URL. Seeks are instant, but nothing plays until the
+//     whole file has been read and copied (~0.5–0.7 s for a 50–72 MB FLAC),
+//     and it costs RAM proportional to file size. Kept as the fallback the
+//     "Stream from disk" switch turns back on.
 //
 // Kept as a pure function (deps injected) so both strategies are testable
 // without an <audio> element, an Electron main process, or the DOM.
