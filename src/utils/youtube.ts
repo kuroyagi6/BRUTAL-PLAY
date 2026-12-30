@@ -66,9 +66,18 @@ export function parseYouTube(input: string): ParsedYouTube | null {
 }
 
 /** The embeddable player URL for an item. Playlists use the `videoseries` embed. */
-export function youTubeEmbedUrl(item: Pick<YouTubeItem, 'kind' | 'ytId'>, autoplay = true): string {
-  const common = `enablejsapi=1&rel=0&playsinline=1${autoplay ? '&autoplay=1' : ''}`;
+export function youTubeEmbedUrl(
+  item: Pick<YouTubeItem, 'kind' | 'ytId'>,
+  autoplay = true,
+  /** Resume: start `start` seconds in; for a playlist, at clip `videoId` within it. */
+  resume?: { start?: number; videoId?: string }
+): string {
+  const start = resume?.start && resume.start > 1 ? `&start=${Math.floor(resume.start)}` : '';
+  const common = `enablejsapi=1&rel=0&playsinline=1${autoplay ? '&autoplay=1' : ''}${start}`;
   if (item.kind === 'playlist') {
+    if (resume?.videoId) {
+      return `https://www.youtube.com/embed/${encodeURIComponent(resume.videoId)}?list=${encodeURIComponent(item.ytId)}&${common}`;
+    }
     return `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(item.ytId)}&${common}`;
   }
   return `https://www.youtube.com/embed/${encodeURIComponent(item.ytId)}?${common}`;

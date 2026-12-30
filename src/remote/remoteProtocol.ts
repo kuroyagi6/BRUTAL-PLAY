@@ -36,7 +36,11 @@ export type RemoteCommand =
   | { type: 'repeat' }
   // Phone picks a library track for the PC to play (the "different zones" case:
   // the phone can queue the PC to a different song than it's playing itself).
-  | { type: 'playTrack'; value: string };
+  | { type: 'playTrack'; value: string }
+  // Phone puts a video on the PC screen, `at` seconds in (where the phone was).
+  | { type: 'playVideo'; value: string; at: number }
+  | { type: 'videoToggle' }
+  | { type: 'videoStop' };
 
 /** The slice of the audio engine a remote command is allowed to drive. */
 export interface RemoteTransport {
@@ -51,6 +55,12 @@ export interface RemoteTransport {
   toggleRepeat: () => void;
   /** Play a specific library track (by id) on the PC. No-op for unknown ids. */
   playTrackId: (id: string) => void;
+  /** Open a library video (by id) in the PC's video player, `at` seconds in. */
+  playVideoId?: (id: string, at: number) => void;
+  /** Play / pause the PC's video player. */
+  toggleVideo?: () => void;
+  /** Close the PC's video player. */
+  stopVideo?: () => void;
 }
 
 /** What the phone's "play on this phone" list needs (NO disk paths). */
@@ -181,6 +191,17 @@ export function applyRemoteCommand(cmd: RemoteCommand, t: RemoteTransport): void
     case 'playTrack':
       if (typeof cmd.value === 'string' && cmd.value) t.playTrackId(cmd.value);
       break;
+    case 'playVideo':
+      if (typeof cmd.value === 'string' && cmd.value) {
+        t.playVideoId?.(cmd.value, isFinite(cmd.at) ? Math.max(0, cmd.at) : 0);
+      }
+      break;
+    case 'videoToggle':
+      t.toggleVideo?.();
+      break;
+    case 'videoStop':
+      t.stopVideo?.();
+      break;
   }
 }
 
@@ -198,12 +219,19 @@ export function parseRemoteCommand(raw: unknown): RemoteCommand | null {
     case 'mute':
     case 'shuffle':
     case 'repeat':
+    case 'videoToggle':
+    case 'videoStop':
       return { type };
     case 'seek':
     case 'volume':
       return { type, value: Number(value) };
     case 'playTrack':
       return value == null || value === '' ? null : { type, value: String(value) };
+    case 'playVideo': {
+      if (value == null || value === '') return null;
+      const at = Number((raw as any).at);
+      return { type, value: String(value), at: isFinite(at) && at > 0 ? at : 0 };
+    }
     default:
       return null;
   }

@@ -82,6 +82,24 @@ const ABORTED: &str = "This operation was aborted";
 /// What undici's `res.json()` rejects with when the body stream breaks.
 const TERMINATED: &str = "terminated";
 
+/// Hosts whose "busy" answers (503 / 429) are retried. MusicBrainz sheds load
+/// with 503s, sometimes for minutes, and a single one used to sink a whole
+/// artist lookup. Only it: other hosts' errors are answers callers act on.
+const BUSY_RETRY_HOSTS: [&str; 1] = ["musicbrainz.org"];
+const BUSY_RETRIES: u32 = 2;
+
+/// Wait before retry `attempt` (1-based): the server's Retry-After if it gave
+/// one (capped at 10s), else 2s then 4s.
+fn busy_backoff(res: &reqwest::Response, attempt: u32) -> Duration {
+    let fallback = Duration::from_secs(2u64 << (attempt - 1).min(3));
+    res.headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(|secs| Duration::from_secs(secs.min(10)))
+        .unwrap_or(fallback)
+}
+
 pub fn host_config(host: &str) -> Option<HostConfig> {
     HOSTS.iter().find(|(h, _)| *h == host).map(|(_, c)| *c)
 }
@@ -264,26 +282,41 @@ impl HttpGet {
     /// "try the search", and useGenius maps 401/403 to "no token".
     pub async fn get_json(&self, raw: &str, opts: Option<&Value>) -> Result<String, String> {
         let checked = check(raw, opts, self.scheme)?;
-        self.throttle(&checked.host).await;
         let headers = request_headers(&checked)?;
+        let retries = if BUSY_RETRY_HOSTS.contains(&checked.host.as_str()) {
+            BUSY_RETRIES
+        } else {
+            0
+        };
 
-        // Covers connect, headers and the whole body, like the JS timer that
-        // starts after the throttle and is cleared after `res.json()`.
-        let res = self
-            .client
-            .get(checked.url.as_str())
-            .headers(headers)
-            .timeout(self.timeout)
-            .send()
-            .await
-            .map_err(|e| {
-                if e.is_timeout() {
-                    ABORTED
-                } else {
-                    FETCH_FAILED
-                }
-                .to_string()
-            })?;
+        let mut attempt = 0;
+        let res = loop {
+            self.throttle(&checked.host).await;
+            // Covers connect, headers and the whole body, like the JS timer that
+            // starts after the throttle and is cleared after `res.json()`.
+            let res = self
+                .client
+                .get(checked.url.as_str())
+                .headers(headers.clone())
+                .timeout(self.timeout)
+                .send()
+                .await
+                .map_err(|e| {
+                    if e.is_timeout() {
+                        ABORTED
+                    } else {
+                        FETCH_FAILED
+                    }
+                    .to_string()
+                })?;
+            let code = res.status().as_u16();
+            if (code == 503 || code == 429) && attempt < retries {
+                attempt += 1;
+                tokio::time::sleep(busy_backoff(&res, attempt)).await;
+                continue;
+            }
+            break res;
+        };
         let status = res.status();
         if !status.is_success() {
             return Err(format!("HTTP {}", status.as_u16()));

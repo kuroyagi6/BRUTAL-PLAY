@@ -14,6 +14,22 @@ export function makeDistortionCurve(amount: number): Float32Array {
   return curve;
 }
 
+/**
+ * Point the distortion node at `amount`. At 0 it must be a true bypass: the
+ * curve's formula at k = 0 is x/3, so leaving it in place cut every song by
+ * 9.5 dB with distortion "off" (found 2026-12-25). A null curve passes the
+ * input through unchanged.
+ */
+export function setDistortionAmount(node: WaveShaperNode, amount: number): void {
+  if (amount > 0) {
+    node.curve = makeDistortionCurve(amount);
+    node.oversample = '4x';
+  } else {
+    node.curve = null;
+    node.oversample = 'none';
+  }
+}
+
 /** Volume normalization: a compressor evens loud vs quiet tracks, normGain adds
  *  makeup gain. When disabled the nodes are transparent (ratio 1, unity gain). */
 export function applyNormalization(
@@ -97,8 +113,7 @@ export function createAudioGraph(
   treble.gain.value = opts.eq.treble;
 
   const distortion = ctx.createWaveShaper();
-  distortion.curve = makeDistortionCurve(opts.distortion);
-  distortion.oversample = '4x';
+  setDistortionAmount(distortion, opts.distortion);
 
   const compressor = ctx.createDynamicsCompressor();
   const normGain = ctx.createGain();

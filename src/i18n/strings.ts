@@ -31,6 +31,13 @@ export const STRINGS: Record<string, Entry> = {
   'menu.newStation': { en: 'NEW STATION', ru: 'НОВАЯ СТАНЦИЯ' },
   'menu.newYouTube': { en: 'ADD FROM YOUTUBE', ru: 'ДОБАВИТЬ ИЗ YOUTUBE' },
   'menu.resetLayout': { en: 'RESET LAYOUT', ru: 'СБРОС МАКЕТА' },
+  'menu.widgets': { en: 'ADD WIDGET', ru: 'ВИДЖЕТЫ' },
+  'widget.youtube': { en: 'YOUTUBE PLAYER', ru: 'ПЛЕЕР YOUTUBE' },
+  'widget.nowPlaying': { en: 'NOW PLAYING', ru: 'СЕЙЧАС ИГРАЕТ' },
+  'widget.upNext': { en: 'UP NEXT', ru: 'ДАЛЕЕ' },
+  'widget.lyricLine': { en: 'LYRIC LINE', ru: 'СТРОКА ТЕКСТА' },
+  'widget.stats': { en: 'STATS', ru: 'СТАТИСТИКА' },
+  'widget.radar': { en: 'RADAR', ru: 'РАДАР' },
   'menu.wallpaper': { en: 'CHANGE WALLPAPER', ru: 'СМЕНИТЬ ОБОИ' },
   'menu.settings': { en: 'SETTINGS', ru: 'НАСТРОЙКИ' },
   'menu.openFolder': { en: 'OPEN', ru: 'ОТКРЫТЬ' },
@@ -38,6 +45,7 @@ export const STRINGS: Record<string, Entry> = {
   // about the folder/playlist behind it, hence "IN_PLACE" rather than a bare
   // PIN (which on the album/artist menu would collide with UNPIN_ALBUM).
   'menu.pinIcon': { en: 'PIN IN PLACE', ru: 'ЗАКРЕПИТЬ НА МЕСТЕ' },
+  'menu.removeWidget': { en: 'REMOVE WIDGET', ru: 'УБРАТЬ ВИДЖЕТ' },
   'menu.unpinIcon': { en: 'UNPIN IN PLACE', ru: 'ОТКРЕПИТЬ С МЕСТА' },
   // Renames the icon's label only — never the folder on disk.
   'menu.renameFolder': { en: 'RENAME', ru: 'ПЕРЕИМЕНОВАТЬ' },

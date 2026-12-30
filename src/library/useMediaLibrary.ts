@@ -146,6 +146,8 @@ export interface MediaLibrary {
   removeTrack: (id: string) => Promise<void>;
   removeDuplicates: (currentId: string | null) => Promise<number>;
   updateTrackDetails: (id: string, updates: Partial<Track>) => Promise<void>;
+  /** Give tracks a new cover (stored once by hash), or remove it with null. */
+  setTrackCover: (ids: string[], blob: Blob | null) => Promise<void>;
   createPlaylist: (name: string, trackIds?: string[]) => Promise<string>;
   renamePlaylist: (playlistId: string, name: string) => Promise<void>;
   addTrackToPlaylist: (playlistId: string, trackId: string) => Promise<void>;
@@ -264,6 +266,13 @@ export function useMediaLibrary(): MediaLibrary {
             genre: st.genre,
             nativePath: st.nativePath,
             explicit: st.explicit,
+            albumArtist: st.albumArtist,
+            year: st.year,
+            trackNo: st.trackNo,
+            trackTotal: st.trackTotal,
+            discNo: st.discNo,
+            composer: st.composer,
+            tagsCheckedAt: st.tagsCheckedAt,
           }));
           setPlaylist(tracksWithUrls);
         }
@@ -474,6 +483,28 @@ export function useMediaLibrary(): MediaLibrary {
     }
   };
 
+  const setTrackCover = async (ids: string[], blob: Blob | null) => {
+    const want = new Set(ids);
+    let hash: string | undefined;
+    if (blob) {
+      const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+      hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+      await dbService.saveCover(hash, blob);
+    }
+    await Promise.all(ids.map((id) => dbService.updateTrack(id, { coverHash: hash, coverBlob: undefined })));
+    // Swap the refcounted URLs outside the state updater (it may run twice).
+    const swapped = new Map<string, string | undefined>();
+    for (const t of playlist) {
+      if (!want.has(t.id)) continue;
+      const url = hash && blob ? acquireCover(hash, () => blob) : undefined;
+      releaseTrackCover(t);
+      swapped.set(t.id, url);
+    }
+    setPlaylist((prev) =>
+      prev.map((t) => (swapped.has(t.id) ? { ...t, coverHash: hash, coverUrl: swapped.get(t.id) } : t))
+    );
+  };
+
   // Returns the new playlist's id so callers (the desktop "+" tile) can open its
   // window immediately. Existing callers that ignore the return are unaffected.
   const createPlaylist = async (name: string, trackIds: string[] = []): Promise<string> => {
@@ -559,6 +590,7 @@ export function useMediaLibrary(): MediaLibrary {
     removeTrack,
     removeDuplicates,
     updateTrackDetails,
+    setTrackCover,
     createPlaylist,
     renamePlaylist,
     addTrackToPlaylist,

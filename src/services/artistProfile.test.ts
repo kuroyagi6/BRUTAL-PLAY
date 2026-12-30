@@ -11,6 +11,9 @@ import {
   parseWikidataEnwikiTitle,
   resolveArtistProfile,
   mbArtistSearchUrl,
+  isProfileFresh,
+  INCOMPLETE_RETRY_MS,
+  PROFILE_VERSION,
   type JsonGetter,
 } from './artistProfile';
 
@@ -128,6 +131,42 @@ function fakeGetter(map: Record<string, any>): JsonGetter {
   const p3 = await resolveArtistProfile('Kraftwerk', get3);
   eq(p3.bio, 'German band.', 'resolve via wikidata bridge: bio');
   eq(p3.imageUrl, 'http://img/k.jpg', 'resolve via wikidata bridge: image');
+
+  // MusicBrainz busy (503) after Deezer found a photo: keep the photo, mark it
+  // incomplete, don't throw.
+  const deezerSza = {
+    data: [{ id: 7, name: 'SZA', link: 'https://www.deezer.com/artist/7',
+      picture_big: 'https://cdn/sza/500.jpg', picture_medium: 'https://cdn/sza/250.jpg', nb_fan: 5 }],
+  };
+  const busy = (deezer: any): JsonGetter => async (url: string) => {
+    if (url.includes('api.deezer.com')) return deezer;
+    throw new Error('HTTP 503');
+  };
+  const p4 = await resolveArtistProfile('SZA', busy(deezerSza));
+  eq(p4.incomplete, true, 'MB 503: marked incomplete');
+  eq(p4.imageUrl, 'https://cdn/sza/500.jpg', 'MB 503: Deezer photo kept');
+  assert(!p4.notFound, 'MB 503: not cached as notFound');
+  eq(p4.sources.map((s) => s.label), ['Deezer'], 'MB 503: Deezer attribution');
+
+  // ...and with no photo either, it's still a transport error (not cached).
+  let threw = false;
+  try { await resolveArtistProfile('SZA', busy({ data: [] })); } catch { threw = true; }
+  assert(threw, 'MB 503 + no photo: throws');
+
+  // MB search OK but the relations call 503s: keep the MB profile, incomplete.
+  const p5 = await resolveArtistProfile('SZA', async (url: string) => {
+    if (url.includes('api.deezer.com')) return deezerSza;
+    if (url.includes('ws/2/artist/?query')) return { artists: [{ id: 'MBS', name: 'SZA' }] };
+    throw new Error('HTTP 503');
+  });
+  eq([p5.mbid, p5.incomplete, p5.imageUrl], ['MBS', true, 'https://cdn/sza/500.jpg'], 'MB relations 503: partial kept');
+
+  // freshness: incomplete rows expire, complete ones don't, old versions never fresh
+  const now = 1_000_000_000;
+  assert(isProfileFresh({ v: PROFILE_VERSION, fetchedAt: 0 }, now), 'complete row stays fresh');
+  assert(isProfileFresh({ v: PROFILE_VERSION, incomplete: true, fetchedAt: now - 1000 }, now), 'new incomplete row fresh');
+  assert(!isProfileFresh({ v: PROFILE_VERSION, incomplete: true, fetchedAt: now - INCOMPLETE_RETRY_MS - 1 }, now), 'old incomplete row stale');
+  assert(!isProfileFresh({ fetchedAt: now }, now), 'v1 row stale');
 
   // sanity: search url escapes quotes
   assert(!mbArtistSearchUrl('AC/DC "live"').includes('"live"'), 'search url strips raw quotes');

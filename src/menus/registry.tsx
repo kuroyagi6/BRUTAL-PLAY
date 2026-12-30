@@ -1,6 +1,7 @@
 import React from 'react';
-import { FolderOpen, Music, RotateCcw, Settings, Image as ImageIcon, Pin, PinOff, Trash2, ListMusic, Film, Radio, Youtube, User, Disc, FolderPen, Sparkles } from 'lucide-react';
-import type { Lang } from '../i18n/strings';
+import { FolderOpen, Music, RotateCcw, Settings, Image as ImageIcon, Pin, PinOff, Trash2, ListMusic, Film, Radio, Youtube, User, Disc, FolderPen, Sparkles, LayoutGrid, SquareCheck, Square, X } from 'lucide-react';
+import { WIDGET_ORDER, widgetOn, toggleWidget, setWidget, type WidgetId } from '../widgets/widgetStore';
+import { translate, type Lang } from '../i18n/strings';
 import type { MenuActions, MenuItem, MenuTarget } from './types';
 
 // Where menus are *defined*. One builder per right-click target. Adding a menu
@@ -33,6 +34,25 @@ const lockItem = (iconId: string, a: MenuActions): MenuItem => {
   };
 };
 
+// ADD WIDGET: a checklist of desktop widgets. Read at build time (a menu is
+// rebuilt on every open), toggled through the widget store directly, so App
+// needs no new menu action. YouTube and Radar only when their layers are on.
+const widgetsMenu = (t: { youtubeEnabled?: boolean; radarEnabled?: boolean }): MenuItem => ({
+  kind: 'submenu',
+  id: 'widgets',
+  labelKey: 'menu.widgets',
+  icon: LayoutGrid,
+  items: WIDGET_ORDER.filter((w) => (w !== 'youtube' || t.youtubeEnabled) && (w !== 'radar' || t.radarEnabled)).map(
+    (w: WidgetId): MenuItem => ({
+      kind: 'action',
+      id: `widget-${w}`,
+      labelKey: `widget.${w}`,
+      icon: widgetOn(w) ? SquareCheck : Square,
+      onSelect: () => toggleWidget(w),
+    })
+  ),
+});
+
 const MENU_BUILDERS: { [K in MenuTarget['kind']]: Builder<K> } = {
   desktop: (target, a) => [
     { kind: 'action', id: 'import-folder', labelKey: 'menu.importFolder', icon: FolderOpen, onSelect: a.importFolder },
@@ -58,6 +78,8 @@ const MENU_BUILDERS: { [K in MenuTarget['kind']]: Builder<K> } = {
           { kind: 'action', id: 'new-youtube', labelKey: 'menu.newYouTube', icon: Youtube, onSelect: a.newYouTube },
         ] as MenuItem[])
       : []),
+    SEP,
+    widgetsMenu(target),
     SEP,
     { kind: 'action', id: 'reset-layout', labelKey: 'menu.resetLayout', icon: RotateCcw, onSelect: a.resetLayout },
     SEP,
@@ -116,6 +138,13 @@ const MENU_BUILDERS: { [K in MenuTarget['kind']]: Builder<K> } = {
       onSelect: () => a.unpin(target.pinKind, target.key),
     },
   ],
+  // A widget card: pin it where it is, or take it off the desktop (ADD WIDGET
+  // brings it back). Widgets use the same `widget:<id>` ids as the position store.
+  widget: (target, a) => [
+    lockItem(`widget:${target.widget}`, a),
+    SEP,
+    { kind: 'action', id: 'remove-widget', labelKey: 'menu.removeWidget', icon: X, onSelect: () => setWidget(target.widget, false) },
+  ],
 };
 
 /** Resolve the item list for whatever was right-clicked. */
@@ -142,5 +171,7 @@ export function menuTitle(target: MenuTarget, lang: Lang): React.ReactNode {
       return target.name;
     case 'pin':
       return target.key;
+    case 'widget':
+      return translate(lang, `widget.${target.widget}`);
   }
 }

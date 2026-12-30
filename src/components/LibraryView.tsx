@@ -8,10 +8,12 @@ import { sortTracks, type LibrarySortMode } from '../library/trackSort';
 import { filterByRating, isExplicit, type RatingFilter } from '../library/explicit';
 import { RatingBadge } from './RatingBadge';
 import { usePlayer } from '../player/PlayerContext';
-import { ShieldAlert } from 'lucide-react';
+import { ShieldAlert, Tag } from 'lucide-react';
+import { openTagEditor } from '../tags/tagEditorStore';
 import { ArtistPage } from './ArtistPage';
 import { useOnlineArtist } from '../hooks/useOnlineArtist';
 import { useArtistImages } from '../hooks/useArtistImages';
+import { normalizeArtist, splitArtists } from '../utils/artistCredits';
 import { useCoverThumbs } from '../hooks/useCoverThumbs';
 import { useElementWidth } from '../hooks/useElementWidth';
 import { LibraryControls } from './LibraryControls';
@@ -155,6 +157,14 @@ export function LibraryView({
   // already exist; on-screen misses jump the queue via the hook.
   const thumbFor = useCoverThumbs();
 
+  // Fallback art for an artist with no photo: a cover from a song where they are
+  // the MAIN credit. Taking any song's cover put Akon's album on "Ali B" just
+  // because Ali B is featured on it. No own cover -> the tile shows an initial.
+  const ownCoverTrack = (artist: string, list: Track[]) => {
+    const want = normalizeArtist(artist);
+    return list.find(t => t.coverUrl && normalizeArtist(splitArtists(t.artist || '')[0] || '') === want);
+  };
+
   // Parent directory of a native file path (used by the folder-detail view).
   const parentDir = (p: string) => {
     const i = Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/'));
@@ -201,10 +211,21 @@ export function LibraryView({
       if (arr) arr.push(track);
       else m.set(k, [track]);
     };
+    // Artists are grouped per CREDITED PERSON, not per raw tag: "Don Toliver;
+    // SZA" files the track under both Don Toliver and SZA instead of creating a
+    // third "Don Toliver; SZA" artist. Spellings collapse through
+    // normalizeArtist ("Lil Wayne" / "Lil' Wayne"); the first one seen is shown.
+    const artistDisplay = new Map<string, string>();
     playlist.forEach((track, i) => {
       indexById.set(track.id, i);
       push(tracksByAlbum, track.album, track);
-      push(tracksByArtist, track.artist, track);
+      const names = splitArtists(track.artist || '');
+      for (const name of names.length ? names : [track.artist || '']) {
+        const norm = normalizeArtist(name) || name;
+        let display = artistDisplay.get(norm);
+        if (!display) { display = name; artistDisplay.set(norm, name); }
+        push(tracksByArtist, display, track);
+      }
       push(tracksByGenre, track.genre || 'Unknown Genre', track);
     });
     return { indexById, tracksByAlbum, tracksByArtist, tracksByGenre };
@@ -287,6 +308,15 @@ export function LibraryView({
               {titleText}
             </h3>
             <span className="font-mono text-xs text-brutal-white/45 shrink-0">{filteredTracks.length}</span>
+            {filteredTracks.length > 0 && (
+              <button
+                onClick={() => openTagEditor(filteredTracks.map((tr) => tr.id))}
+                title={`Edit the tags of these ${filteredTracks.length} songs together`}
+                className="p-1 flex items-center justify-center border border-brutal-white/25 hover:border-brutal-white transition-colors"
+              >
+                <Tag size={14} />
+              </button>
+            )}
             {pinnable && (
               <button
                 onClick={() => onTogglePin?.('album', titleText)}
@@ -473,7 +503,7 @@ export function LibraryView({
               // size on purpose: the full-size photo (~1000px) made the browse
               // grid fetch+decode one XL image per tile, which is the scroll lag.
               const firstCover =
-                artistImages.get(artist) ?? thumbFor(artistTracks.find(t => t.coverUrl));
+                artistImages.get(artist) ?? thumbFor(ownCoverTrack(artist, artistTracks));
               return (
                 <div
                   key={artist}
@@ -502,13 +532,52 @@ export function LibraryView({
         );
       }
 
+      // DEFAULT: a wall of round artist photos. A full-width row per artist left
+      // most of a wide window empty and made the photo a 36px speck; a wrapping
+      // grid fills the width and gives every face real size.
+      if (libraryViewMode === 'DEFAULT') {
+        return (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(124px,calc(50%-12px)),1fr))] auto-rows-max gap-x-7 gap-y-8 overflow-y-auto pr-3 h-full custom-scrollbar pb-6 pt-2 px-1">
+            {artists.map((artist) => {
+              const artistTracks = (tracksByArtist.get(artist) ?? []);
+              const firstCover =
+                artistImages.get(artist) ?? thumbFor(ownCoverTrack(artist, artistTracks));
+              const albumCount = new Set(artistTracks.map(t => t.album)).size;
+              return (
+                <button
+                  key={artist}
+                  type="button"
+                  onClick={() => {
+                    setSelectedArtist(artist);
+                    setView('artist-detail');
+                  }}
+                  className="group flex flex-col items-center text-center min-w-0 cursor-pointer"
+                >
+                  <div className="w-full max-w-[132px] aspect-square rounded-full overflow-hidden bg-brutal-white/[0.06] ring-1 ring-brutal-white/10 group-hover:ring-brutal-white/60 transition-shadow flex items-center justify-center">
+                    {firstCover ? (
+                      <img src={firstCover} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
+                    ) : (
+                      <span className="text-3xl font-bold opacity-30 select-none">{(artist.trim()[0] || '?').toUpperCase()}</span>
+                    )}
+                  </div>
+                  <p className="mt-2 w-full truncate text-sm font-medium leading-tight">{artist}</p>
+                  <p className="w-full truncate text-[11px] opacity-50 mt-0.5">
+                    {artistTracks.length} {t('u.tracks')} · {albumCount} {t('u.albums')}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        );
+      }
+
       return (
         <div className="cv-list overflow-y-auto pr-2 h-full custom-scrollbar pb-4">
           {artists.map((artist) => {
             const artistTracks = (tracksByArtist.get(artist) ?? []);
             // Cached artist photo first, album art as the offline fallback.
             const firstCover =
-              artistImages.get(artist) ?? thumbFor(artistTracks.find(t => t.coverUrl));
+              artistImages.get(artist) ?? thumbFor(ownCoverTrack(artist, artistTracks));
 
             if (libraryViewMode === 'COMPACT') {
               return (
@@ -831,6 +900,7 @@ export function LibraryView({
             <div
               key={track.id}
               onClick={() => playTrack(globalIndex, queueIds)}
+              onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); openTagEditor([track.id]); }}
               className={`${rowClass(current, offline)} ledger-cols ${withCover ? 'py-1.5' : 'py-1'}`}
             >
               {/* Track number; the playing row shows bouncing bars (or a play
@@ -875,6 +945,13 @@ export function LibraryView({
                   </span>
                 )}
                   <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button
+                      onClick={(e) => { e.stopPropagation(); openTagEditor([track.id]); }}
+                      className="p-1.5 border border-current/25 hover:border-current transition-colors"
+                      title="Edit tags (or right-click the song)"
+                    >
+                      <Tag size={14} />
+                    </button>
                     <button
                       onClick={(e) => { e.stopPropagation(); cycleRating(track); }}
                       className={`p-1.5 border transition-colors ${

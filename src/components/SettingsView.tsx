@@ -1,8 +1,9 @@
 import React from 'react';
-import { Keyboard, Trash2, RotateCcw, HardDrive, ListMusic, Copy, Monitor, Tablet, Smartphone, Folder, FolderPlus, Image as ImageIcon, Wifi, ShieldCheck, ShieldOff, LogOut, Cable, Zap, Users, KeyRound, X as XIcon } from 'lucide-react';
+import { Keyboard, Trash2, RotateCcw, HardDrive, ListMusic, Copy, Monitor, Tablet, Smartphone, Folder, FolderPlus, Image as ImageIcon, Wifi, Globe, ShieldCheck, ShieldOff, LogOut, Cable, Zap, Users, KeyRound, X as XIcon } from 'lucide-react';
 import type { WireShape, WireCurrent } from './WiresLayer';
 import { useOnlineArtist } from '../hooks/useOnlineArtist';
 import { useOnlineLyrics, useAutoLyrics } from '../hooks/useOnlineLyrics';
+import { useAutoTags } from '../tags/useTagAutoFill';
 import { useGeniusMeaning, useGeniusToken } from '../hooks/useGenius';
 import { useYtKey } from '../youtube/useYtKey';
 import { countMeanings, clearMeanings } from '../services/dbService';
@@ -317,6 +318,7 @@ export function SettingsView({
   const [onlineRadar, setOnlineRadar] = useOnlineRadar();
   const [onlineExplicit, setOnlineExplicit] = useOnlineExplicit();
   const [autoLyrics, setAutoLyrics] = useAutoLyrics();
+  const [autoTags, setAutoTags] = useAutoTags();
   // Lyric MEANINGS (Genius annotations) — its own opt-in AND the user's own
   // token, since Genius is the one lookup here that needs a credential.
   const [geniusMeaning, setGeniusMeaning] = useGeniusMeaning();
@@ -553,6 +555,13 @@ export function SettingsView({
                   onChange={setAutoLyrics}
                 />
               )}
+
+              <ToggleRow
+                title="FILL MISSING TAGS"
+                desc="Find cover, genre, year and track numbers for songs missing them (iTunes and Deezer). Fills empty fields only, in BRUTAL, never your files. Sends title and artist."
+                on={autoTags}
+                onChange={setAutoTags}
+              />
 
               <ToggleRow
                 title="LYRIC MEANINGS"
@@ -930,6 +939,44 @@ export function SettingsView({
                 </div>
               )}
 
+              {remoteEnabled && remoteStatus?.url && remoteStatus.tailscale && (() => {
+                // Away from home: the Tailscale address. The https:// one (from
+                // `tailscale serve`) is preferred, since only it lets the phone
+                // save songs for no signal.
+                const ts = remoteStatus.tailscale;
+                const url = ts.httpsUrl || ts.url;
+                const qr = ts.httpsUrl ? ts.httpsQr : ts.qr;
+                return (
+                  <div className="mx-5 mt-4 p-4 border-2 border-brutal-white">
+                    <div className="flex flex-col @md:flex-row gap-4 items-center @md:items-start">
+                      {qr && (
+                        <img src={qr} alt="QR code that opens the remote over Tailscale" className="w-40 h-40 shrink-0 bg-white p-1 border-2 border-brutal-white" />
+                      )}
+                      <div className="flex-1 min-w-0 w-full">
+                        <p className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-brutal-white/50">
+                          <Globe size={12} /> Away from home (Tailscale)
+                        </p>
+                        <p className="mt-3 font-display text-lg break-all leading-tight">{url}</p>
+                        {ts.httpsUrl && (
+                          <p className="mt-1 text-xs text-brutal-white/45 break-all">Also: {ts.url}</p>
+                        )}
+                        <p className="mt-3 text-xs text-brutal-white/45 leading-snug">
+                          Works on mobile data while Tailscale is on, on the phone and here. Only your own Tailscale devices can reach it.
+                          {ts.httpsUrl
+                            ? ' Open this one to save songs on the phone for no signal, and tap INSTALL APP there to put BRUTAL on the home screen.'
+                            : ' Saving songs for no signal needs the https:// address: run tailscale serve for this port.'}
+                        </p>
+                        <p className="mt-2 text-xs text-brutal-white/45 leading-snug">
+                          {remoteStatus.awake
+                            ? 'A phone is playing now, so this PC won’t go to sleep.'
+                            : 'While a phone plays music, this PC won’t go to sleep. It can sleep again 10 minutes after the phone stops.'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {remoteEnabled && (
                 <>
                   <Sub>
@@ -948,7 +995,7 @@ export function SettingsView({
                             <span className="truncate normal-case tracking-normal">{d.name}</span>
                           </>
                         }
-                        desc={`${d.ip} · ${d.connected ? 'connected' : timeAgo(d.lastSeen).toLowerCase()} · ${d.trusted ? 'trusted' : 'view only'}`}
+                        desc={`${d.ip}${/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(d.ip) ? ' (Tailscale)' : ''} · ${d.connected ? 'connected' : timeAgo(d.lastSeen).toLowerCase()} · ${d.trusted ? 'trusted' : 'view only'}`}
                       >
                         <button type="button" onClick={() => onTrustDevice(d.id, !d.trusted)} className="set-btn" aria-pressed={d.trusted}>
                           {d.trusted ? <ShieldCheck size={12} /> : <ShieldOff size={12} />}

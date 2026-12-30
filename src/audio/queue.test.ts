@@ -51,6 +51,10 @@ check('reconcile keeps present current', reconcileCurrentId(['A', 'B', 'C'], 'B'
 check('reconcile falls back to first when removed', reconcileCurrentId(['A', 'B', 'C'], 'X'), 'A');
 check('reconcile picks first when none set', reconcileCurrentId(['A', 'B'], null), 'A');
 check('reconcile empty library -> null', reconcileCurrentId([], 'A'), null);
+// App start: reopen on the last song played when it's still in the library.
+check('reconcile reopens last song', reconcileCurrentId(['A', 'B', 'C'], null, 'C'), 'C');
+check('reconcile ignores a gone last song', reconcileCurrentId(['A', 'B'], null, 'X'), 'A');
+check('reconcile: removed current falls to first, not last', reconcileCurrentId(['A', 'B', 'C'], 'X', 'C'), 'A');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

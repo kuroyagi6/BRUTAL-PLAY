@@ -2,7 +2,8 @@ import React from 'react';
 import { usePersistentState } from './usePersistentState';
 import type { Track } from '../types';
 import { pickAdjacent, isLastInQueue, reconcileCurrentId, resolveQueue } from '../audio/queue';
-import { createAudioGraph, makeDistortionCurve, applyNormalization } from '../audio/audioGraph';
+import { loadLastTrack, saveLastTrack, resumeAt, type LastTrack } from '../audio/lastTrack';
+import { createAudioGraph, setDistortionAmount, applyNormalization } from '../audio/audioGraph';
 import { resolvePlayableSource, isNativeTrack } from '../audio/playbackSource';
 import type { PlayableSource } from '../audio/playbackSource';
 import { useMediaLibrary } from '../library/useMediaLibrary';
@@ -133,10 +134,16 @@ export const useAudioPlayer = () => {
     shuffleRef.current = shuffle;
   }, [shuffle]);
 
+  // The song BRUTAL reopens on (src/audio/lastTrack.ts): read once at start,
+  // used for the first selection, and its position is restored on load.
+  const lastTrackRef = React.useRef<LastTrack | null>(loadLastTrack());
+  const lastSaveRef = React.useRef(0);
+
   // Keep the current selection valid as the library changes (imports, removals,
-  // dedupe). Tracking by id means we never point at the wrong track.
+  // dedupe). Tracking by id means we never point at the wrong track. At start
+  // (nothing selected) it reopens the last song played, else the first.
   React.useEffect(() => {
-    const nextId = reconcileCurrentId(playlist.map((t) => t.id), currentTrackId);
+    const nextId = reconcileCurrentId(playlist.map((t) => t.id), currentTrackId, lastTrackRef.current?.id);
     if (nextId !== currentTrackId) {
       setCurrentTrackId(nextId);
       if (nextId === null) setIsPlaying(false);
@@ -320,6 +327,13 @@ export const useAudioPlayer = () => {
     const audio = audioRef.current;
     const handleTimeUpdate = () => {
       setProgress(audio.currentTime);
+      // Remember the spot every few seconds, so a restart reopens right here.
+      const id = loadedTrackIdRef.current;
+      const now = Date.now();
+      if (id && now - lastSaveRef.current > 5000) {
+        lastSaveRef.current = now;
+        saveLastTrack({ id, t: audio.currentTime });
+      }
 
       // Crossfade: when the track is about to end, hand the tail off to a
       // fading copy and advance to the next track early (it fades in).
@@ -344,7 +358,18 @@ export const useAudioPlayer = () => {
         playNext();
       }
     };
-    const handleLoadedMetadata = () => setDuration(audio.duration);
+    const handleLoadedMetadata = () => {
+      setDuration(audio.duration);
+      // The song reopened at start: carry on from where it was left.
+      const last = lastTrackRef.current;
+      if (last && last.id === loadedTrackIdRef.current) {
+        lastTrackRef.current = null;
+        const at = resumeAt(last.t, audio.duration);
+        if (at > 0) {
+          try { audio.currentTime = at; setProgress(at); } catch { /* not seekable yet */ }
+        }
+      }
+    };
     const handleEnded = () => {
       if (repeatMode === 'one') {
         audio.currentTime = 0;
@@ -483,7 +508,7 @@ export const useAudioPlayer = () => {
   const updateDistortion = (value: number) => {
     setDistortion(value);
     if (distortionNodeRef.current) {
-      distortionNodeRef.current.curve = makeDistortionCurve(value);
+      setDistortionAmount(distortionNodeRef.current, value);
     }
   };
 
@@ -532,6 +557,9 @@ export const useAudioPlayer = () => {
     }
 
     // New track → load fresh bytes and assign a new source.
+    // A different song than the one reopened at start: forget that spot.
+    if (lastTrackRef.current && lastTrackRef.current.id !== currentTrack.id) lastTrackRef.current = null;
+    if (!lastTrackRef.current) saveLastTrack({ id: currentTrack.id, t: 0 });
     loadedTrackIdRef.current = currentTrack.id;
     crossfadeTriggeredRef.current = false;
     const token = ++loadTokenRef.current;
@@ -782,6 +810,7 @@ export const useAudioPlayer = () => {
     removeTrack: library.removeTrack,
     removeDuplicates,
     updateTrackDetails: library.updateTrackDetails,
+    setTrackCover: library.setTrackCover,
     isMuted,
     volume,
     shuffle,

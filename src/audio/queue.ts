@@ -55,8 +55,14 @@ export function isLastInQueue(masterIds: string[], queue: string[], currentId: s
  * null when the library is empty. Tracking current-by-id (not index) means
  * removing or reordering tracks never mis-points the current selection.
  */
-export function reconcileCurrentId(playlistIds: string[], currentId: string | null): string | null {
+export function reconcileCurrentId(
+  playlistIds: string[],
+  currentId: string | null,
+  /** With nothing selected yet (app start): the song to reopen on, if present. */
+  preferredId?: string | null
+): string | null {
   if (playlistIds.length === 0) return null;
   if (currentId && playlistIds.includes(currentId)) return currentId;
+  if (!currentId && preferredId && playlistIds.includes(preferredId)) return preferredId;
   return playlistIds[0];
 }

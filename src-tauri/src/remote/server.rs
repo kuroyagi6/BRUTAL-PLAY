@@ -26,7 +26,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, Path as UrlPath, Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -39,7 +39,8 @@ use tokio::sync::mpsc;
 use tokio_util::io::ReaderStream;
 use tokio_util::sync::CancellationToken;
 
-use super::page::PAGE;
+use super::page::{ICON_192, ICON_512, ICON_MASKABLE, MANIFEST, PAGE, SERVICE_WORKER};
+use super::{awake, tailnet, transcode, video};
 
 /// Same fallback list as the JS; the first free one wins.
 pub const PORT_CANDIDATES: [u16; 4] = [8080, 8090, 8100, 8422];
@@ -56,6 +57,17 @@ const AUTH_WINDOW: Duration = Duration::from_secs(60);
 const AUTH_MAX_FAILS: usize = 10;
 const STOP_GRACE: Duration = Duration::from_secs(3);
 const STREAM_CHUNK: usize = 64 * 1024;
+/// How often the Tailscale address (and its https:// name) is re-checked.
+const TAILNET_REFRESH: Duration = Duration::from_secs(30);
+/// Device cookies last 30 days, so the gym doesn't mean a fresh PIN every day.
+const COOKIE_MAX_AGE: u64 = 30 * 24 * 3600;
+/// The PC stays awake this long after a phone's last request. The page pings
+/// /alive every 2 minutes while it plays, so a long song doesn't count as idle.
+const PHONE_IDLE: Duration = Duration::from_secs(10 * 60);
+/// How often the keep-awake loop re-checks. Sleep timers are minutes long.
+const AWAKE_CHECK: Duration = Duration::from_secs(20);
+/// Shown by `powercfg /requests` while the PC is kept awake.
+const AWAKE_REASON: &str = "BRUTAL: a phone is playing music from this PC";
 
 /// `resolveExistingPath` — `crate::paths::resolve_existing_path` in the app.
 pub type Resolver = fn(&str) -> Option<PathBuf>;
@@ -222,8 +234,32 @@ struct St {
     persist_gen: u64,
     port: Option<u16>,
     qr: Option<String>,
+    /// `{ ip, url, qr, httpsUrl, httpsQr }` while this PC is on a tailnet.
+    tailnet: Option<Value>,
+    /// What the phone's song / video lists last showed, to tell open phones
+    /// to reload only when the PC's library really changed.
+    library_sig: u64,
+    videos_sig: u64,
+    /// When a phone last made an authenticated request (keeps the PC awake).
+    last_phone: Option<Instant>,
+    /// True while the keep-awake power request is held.
+    awake: bool,
     /// Cancelled by stop(): ends every streaming body of the current run.
     run_token: CancellationToken,
+    /// ffprobe results by video path, for the phone's list and the converter.
+    vmeta: HashMap<String, VMeta>,
+    /// True while a background probe of new videos runs.
+    probing: bool,
+    /// The live video conversion of each phone (by token): a seek or a new
+    /// video ends the previous one, so a phone never runs two ffmpegs.
+    vstreams: HashMap<String, CancellationToken>,
+}
+
+/// One video's probe, valid while its size + modified time stay the same.
+struct VMeta {
+    key: (u64, u128),
+    /// None: ffprobe could not read it.
+    probe: Option<video::Probe>,
 }
 
 struct Running {
@@ -238,6 +274,15 @@ pub struct RemoteServer {
     resolve: Resolver,
     on_command: CommandSink,
     devices_file: Option<PathBuf>,
+    /// Disk cache for data-saver MP3s (in the temp folder: safe to clear).
+    saver_dir: PathBuf,
+    /// Wakes the keep-awake loop when an idle phone becomes active.
+    awake_kick: tokio::sync::Notify,
+    /// Disk cache for video thumbnails (temp folder: safe to clear).
+    thumb_dir: PathBuf,
+    /// At most two thumbnails are made at once, so opening the list doesn't
+    /// start an ffmpeg per video.
+    thumb_jobs: tokio::sync::Semaphore,
     st: Mutex<St>,
     run: tokio::sync::Mutex<Option<Running>>,
     /// Generation of the last snapshot written, so a slow older write can never
@@ -265,6 +310,10 @@ impl RemoteServer {
             resolve: cfg.resolve,
             on_command: cfg.on_command,
             devices_file: cfg.devices_file,
+            saver_dir: std::env::temp_dir().join("brutal-phone-saver"),
+            awake_kick: tokio::sync::Notify::new(),
+            thumb_dir: std::env::temp_dir().join("brutal-phone-thumbs"),
+            thumb_jobs: tokio::sync::Semaphore::new(2),
             st: Mutex::new(St {
                 library: Index::default(),
                 videos: Index::default(),
@@ -277,7 +326,15 @@ impl RemoteServer {
                 persist_gen: 0,
                 port: None,
                 qr: None,
+                tailnet: None,
+                library_sig: 0,
+                videos_sig: 0,
+                last_phone: None,
+                awake: false,
                 run_token: CancellationToken::new(),
+                vmeta: HashMap::new(),
+                probing: false,
+                vstreams: HashMap::new(),
             }),
             run: tokio::sync::Mutex::new(None),
             persist_written: Arc::new(Mutex::new(0)),
@@ -307,7 +364,9 @@ impl RemoteServer {
                     log::error!("[remote] server error: {e}");
                 }
             });
-            *run = Some(Running { token, task });
+            *run = Some(Running { token: token.clone(), task });
+            self.spawn_tailnet_refresh(port, token.clone());
+            self.spawn_keep_awake(token);
             let qr = qr_data_url(&format!("http://{}:{}/?pin={}", lan_address(), port, self.pin));
             if qr.is_none() {
                 log::error!("[remote] QR generation failed");
@@ -330,7 +389,73 @@ impl RemoteServer {
             let mut st = self.st();
             st.port = None;
             st.qr = None;
+            st.tailnet = None;
+            st.awake = false;
         }
+    }
+
+    /// True while a phone has used the server within PHONE_IDLE.
+    pub(crate) fn phone_busy(&self, now: Instant) -> bool {
+        self.st().last_phone.is_some_and(|t| now.saturating_duration_since(t) < PHONE_IDLE)
+    }
+
+    /// Hold a power request while `phone_busy`, so Windows doesn't put the PC
+    /// to sleep under a phone that is streaming from it. Released when the
+    /// phone goes quiet, on stop(), and by Windows if BRUTAL exits.
+    fn spawn_keep_awake(self: &Arc<Self>, token: CancellationToken) {
+        let weak = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let mut req: Option<awake::PowerRequest> = None;
+            loop {
+                let Some(me) = weak.upgrade() else { return };
+                let busy = me.phone_busy(Instant::now());
+                if busy && req.is_none() {
+                    req = awake::PowerRequest::new(AWAKE_REASON);
+                }
+                let held = req.as_mut().is_some_and(|r| r.set(busy));
+                let was = std::mem::replace(&mut me.st().awake, held);
+                if held != was {
+                    log::info!("[remote] {}", if held { "keeping the PC awake for a phone" } else { "phone idle; the PC may sleep again" });
+                }
+                tokio::select! {
+                    _ = token.cancelled() => break,
+                    _ = me.awake_kick.notified() => {}
+                    _ = tokio::time::sleep(AWAKE_CHECK) => {}
+                }
+            }
+            drop(req); // releases the request
+            if let Some(me) = weak.upgrade() {
+                me.st().awake = false;
+            }
+        });
+    }
+
+    /// Keep `tailnet` current while running: Tailscale may connect, or
+    /// `tailscale serve` be set up, after the server started.
+    fn spawn_tailnet_refresh(self: &Arc<Self>, port: u16, token: CancellationToken) {
+        let weak = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let mut last_key = String::new();
+            loop {
+                let Some(me) = weak.upgrade() else { return };
+                let pin = me.pin.clone();
+                drop(me);
+                let info = tokio::task::spawn_blocking(move || tailnet_info(port, &pin))
+                    .await
+                    .ok()
+                    .flatten();
+                let key = info.as_ref().map(|v| v.to_string()).unwrap_or_default();
+                if key != last_key {
+                    let Some(me) = weak.upgrade() else { return };
+                    me.st().tailnet = info;
+                    last_key = key;
+                }
+                tokio::select! {
+                    _ = token.cancelled() => return,
+                    _ = tokio::time::sleep(TAILNET_REFRESH) => {}
+                }
+            }
+        });
     }
 
     /// stop() for app exit, where there is nothing to await on.
@@ -359,6 +484,8 @@ impl RemoteServer {
             "url": st.port.map(|p| format!("http://{ip}:{p}")),
             "pin": self.pin,
             "qr": st.qr,
+            "tailscale": st.tailnet,
+            "awake": st.awake,
         })
     }
 
@@ -422,13 +549,25 @@ impl RemoteServer {
     /// rebuilds; anything the JS loop would throw on leaves it unchanged.
     pub fn set_library(&self, entries: Option<&Value>) {
         if let Some(ix) = index_from(entries) {
-            self.st().library = ix;
+            let sig = list_sig(&ix, LIBRARY_KEYS);
+            let mut st = self.st();
+            st.library = ix;
+            if sig != st.library_sig {
+                st.library_sig = sig;
+                broadcast(&st, "event: library\ndata: {}\n\n");
+            }
         }
     }
 
     pub fn set_video_library(&self, entries: Option<&Value>) {
         if let Some(ix) = index_from(entries) {
-            self.st().videos = ix;
+            let sig = list_sig(&ix, VIDEO_KEYS);
+            let mut st = self.st();
+            st.videos = ix;
+            if sig != st.videos_sig {
+                st.videos_sig = sig;
+                broadcast(&st, "event: videos\ndata: {}\n\n");
+            }
         }
     }
 
@@ -439,12 +578,9 @@ impl RemoteServer {
             Some(v) => v.to_string(),
             None => "undefined".to_owned(), // JSON.stringify(undefined), as the JS wrote
         };
-        let line = Bytes::from(format!("data: {body}\n\n"));
         let mut st = self.st();
         st.last_state = state.filter(js_truthy);
-        for c in st.sse.values() {
-            let _ = c.tx.try_send(line.clone()); // full or closed: dropped, like a dead res
-        }
+        broadcast(&st, &format!("data: {body}\n\n"));
     }
 
     /// Write the registry in the background; awaiting it never blocks the runtime.
@@ -486,6 +622,13 @@ impl RemoteServer {
     /// requireAuth: a known cookie token → (token, trusted), and bumps lastSeen.
     #[allow(clippy::result_large_err)]
     fn require_auth(&self, headers: &HeaderMap) -> Result<(String, bool), Response> {
+        self.check_auth(headers, true)
+    }
+
+    /// `active: false` for the page's own trust checks, which must not keep
+    /// the PC awake by themselves.
+    #[allow(clippy::result_large_err)]
+    fn check_auth(&self, headers: &HeaderMap, active: bool) -> Result<(String, bool), Response> {
         let cookies = read_cookies(headers);
         let given = cookies.get("bt").map(String::as_str).unwrap_or("");
         let mut st = self.st();
@@ -497,10 +640,50 @@ impl RemoteServer {
         match dev {
             Some(d) => {
                 d.last_seen = now_ms();
-                Ok((d.token.clone(), d.trusted))
+                let out = (d.token.clone(), d.trusted);
+                if active {
+                    let now = Instant::now();
+                    let was_idle = st.last_phone.is_none_or(|t| now.saturating_duration_since(t) >= PHONE_IDLE);
+                    st.last_phone = Some(now);
+                    if was_idle {
+                        self.awake_kick.notify_one();
+                    }
+                }
+                Ok(out)
             }
             None => Err(json_status(StatusCode::UNAUTHORIZED, json!({ "error": "auth required" }))),
         }
+    }
+
+    /// require_auth, but an untrusted device coming from the Tailscale address
+    /// of a trusted one is the same phone (say, moved from the http:// to the
+    /// https:// address, which signs in afresh), so it gets the trust too.
+    async fn require_auth_adopting_trust(
+        &self,
+        headers: &HeaderMap,
+        ip: IpAddr,
+        active: bool,
+    ) -> Result<(String, bool), Response> {
+        let (token, trusted) = self.check_auth(headers, active)?;
+        if trusted {
+            return Ok((token, true));
+        }
+        let adopted = {
+            let mut st = self.st();
+            let ok = same_phone_is_trusted(&st, ip);
+            if ok {
+                if let Some(d) = st.devices.iter_mut().find(|d| d.token == token) {
+                    d.trusted = true;
+                    d.ip = ip.to_string();
+                    log::info!("[remote] {} gets the trust of the same phone ({ip})", d.name);
+                }
+            }
+            ok
+        };
+        if adopted {
+            self.persist().await;
+        }
+        Ok((token, adopted))
     }
 
     /// True if this IP has used up its wrong-PIN budget for the window.
@@ -514,6 +697,28 @@ impl RemoteServer {
             !q.is_empty()
         });
         st.auth_fails.get(&ip).is_some_and(|q| q.len() >= AUTH_MAX_FAILS)
+    }
+}
+
+/// What the phone sees of each song / video (never the disk path).
+const LIBRARY_KEYS: &[&str] = &["id", "name", "artist", "album", "duration"];
+const VIDEO_KEYS: &[&str] = &["id", "name", "duration", "ext"];
+
+/// A fingerprint of the list a phone would get, so a library push that only
+/// changed hidden fields (play counts) doesn't make every phone reload.
+fn list_sig(ix: &Index, keys: &[&str]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    Value::Array(ix.list(keys)).to_string().hash(&mut h);
+    h.finish()
+}
+
+/// Send one SSE message to every open phone. A full or closed queue drops
+/// it, like a dead response in the JS.
+fn broadcast(st: &St, line: &str) {
+    let line = Bytes::from(line.to_owned());
+    for c in st.sse.values() {
+        let _ = c.tx.try_send(line.clone());
     }
 }
 
@@ -544,14 +749,23 @@ fn router(server: Arc<RemoteServer>) -> Router {
     Router::new()
         // The page shell is always served: it contains the PIN login UI itself.
         .route("/", get(page))
+        .route("/sw.js", get(service_worker))
+        // App install files: fetched by Chrome without cookies, so no auth.
+        .route("/manifest.webmanifest", get(|| async { install_file("application/manifest+json", MANIFEST.as_bytes(), "no-cache") }))
+        .route("/icon-192.png", get(|| async { install_file("image/png", ICON_192, ICON_CACHE) }))
+        .route("/icon-512.png", get(|| async { install_file("image/png", ICON_512, ICON_CACHE) }))
+        .route("/icon-maskable.png", get(|| async { install_file("image/png", ICON_MASKABLE, ICON_CACHE) }))
         .route("/auth", post(auth))
         .route("/events", get(events))
+        .route("/alive", get(alive))
+        .route("/me", get(me))
         .route("/command", post(command))
         .route("/library", get(library))
         .route("/art/{id}", get(art))
         .route("/stream/{id}", get(stream_audio))
         .route("/videos", get(videos))
         .route("/vstream/{id}", get(stream_video))
+        .route("/vthumb/{id}", get(video_thumb))
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(middleware::from_fn(cors))
         .with_state(server)
@@ -571,7 +785,46 @@ async fn cors(req: Request, next: Next) -> Response {
 }
 
 async fn page() -> Response {
-    ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], PAGE).into_response()
+    // no-cache: a new BRUTAL build's page reaches the phone on the next open.
+    ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], PAGE).into_response()
+}
+
+/// Lets the page open with no signal (only registered over https://).
+async fn service_worker() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        SERVICE_WORKER,
+    )
+        .into_response()
+}
+
+const ICON_CACHE: &str = "public, max-age=604800";
+
+fn install_file(kind: &'static str, body: &'static [u8], cache: &'static str) -> Response {
+    ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, cache)], body).into_response()
+}
+
+/// `{ name, trusted }` for the asking phone, so the page can say how to let it
+/// control the PC, and notice once the PC allows it.
+async fn me(State(sh): Shared, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
+    let (token, trusted) = match sh.require_auth_adopting_trust(&headers, real_ip(&addr, &headers), false).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let name = sh.st().devices.iter().find(|d| d.token == token).map(|d| d.name.clone()).unwrap_or_default();
+    Json(json!({ "name": name, "trusted": trusted })).into_response()
+}
+
+/// The page's heartbeat while it plays: require_auth records the activity
+/// that keeps the PC awake.
+async fn alive(State(sh): Shared, headers: HeaderMap) -> Response {
+    match sh.require_auth(&headers) {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(r) => r,
+    }
 }
 
 /// Exchange the PIN for a cookie token + a new (untrusted) device record.
@@ -581,7 +834,7 @@ async fn auth(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let ip = addr.ip();
+    let ip = real_ip(&addr, &headers);
     if sh.auth_blocked(ip) {
         return json_status(StatusCode::TOO_MANY_REQUESTS, json!({ "error": "too many attempts" }));
     }
@@ -603,23 +856,25 @@ async fn auth(
         .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
         .unwrap_or_default();
     let now = now_ms();
-    {
+    let trusted = {
         let mut st = sh.st();
         st.auth_fails.remove(&ip);
+        let trusted = same_phone_is_trusted(&st, ip);
         st.devices.push(Device {
             id,
             token: token.clone(),
             name: device_name(&ua),
-            ip: client_ip(&addr),
+            ip: ip.to_string(),
             first_seen: now,
             last_seen: now,
-            trusted: false,
+            trusted,
         });
-    }
+        trusted
+    };
     sh.persist().await;
-    let mut res = Json(json!({ "ok": true, "trusted": false })).into_response();
+    let mut res = Json(json!({ "ok": true, "trusted": trusted })).into_response();
     if let Ok(v) = HeaderValue::from_str(&format!(
-        "bt={token}; Path=/; Max-Age=86400; SameSite=Lax; HttpOnly"
+        "bt={token}; Path=/; Max-Age={COOKIE_MAX_AGE}; SameSite=Lax; HttpOnly"
     )) {
         res.headers_mut().insert(header::SET_COOKIE, v);
     }
@@ -685,8 +940,13 @@ async fn events(State(sh): Shared, headers: HeaderMap) -> Response {
 }
 
 /// phone → PC command. Requires TRUST, not just a valid PIN token.
-async fn command(State(sh): Shared, headers: HeaderMap, body: Body) -> Response {
-    let trusted = match sh.require_auth(&headers) {
+async fn command(
+    State(sh): Shared,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    let trusted = match sh.require_auth_adopting_trust(&headers, real_ip(&addr, &headers), true).await {
         Ok((_, t)) => t,
         Err(r) => return r,
     };
@@ -707,17 +967,192 @@ async fn library(State(sh): Shared, headers: HeaderMap) -> Response {
     if let Err(r) = sh.require_auth(&headers) {
         return r;
     }
-    let list = sh.st().library.list(&["id", "name", "artist", "album", "duration"]);
+    let list = sh.st().library.list(LIBRARY_KEYS);
     Json(Value::Array(list)).into_response()
 }
 
-/// Safe subset of the video library for the phone's VIDEO tab (no disk paths).
+/// Safe subset of the video library for the phone's VIDEO tab (no disk
+/// paths), plus each file's `size`. With ffmpeg on the PC also `duration`
+/// (once probed), `play` (direct / remux / convert) and `thumb`. Videos not
+/// probed yet are probed in the background; open phones are then told to
+/// reload the list.
 async fn videos(State(sh): Shared, headers: HeaderMap) -> Response {
     if let Err(r) = sh.require_auth(&headers) {
         return r;
     }
-    let list = sh.st().videos.list(&["id", "name", "duration", "ext"]);
+    let (mut list, natives) = {
+        let st = sh.st();
+        let natives: Vec<Option<String>> = st.videos.order.iter().map(|id| st.videos.native_path(id)).collect();
+        (st.videos.list(VIDEO_KEYS), natives)
+    };
+    // Only where the library says each file is: the resolver's search for a
+    // moved file can walk a whole drive, too slow for every list (playing a
+    // video still finds it).
+    let files: Vec<Option<VideoFile>> = tokio::task::spawn_blocking(move || {
+        natives
+            .into_iter()
+            .map(|n| {
+                let n = n?;
+                let path = PathBuf::from(&n);
+                let key = video::file_key(&path)?;
+                Some(VideoFile { native: n, path, key })
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default();
+    let ff = video::tools().is_some();
+    let mut unprobed = Vec::new();
+    {
+        let st = sh.st();
+        for (item, f) in list.iter_mut().zip(&files) {
+            let (Some(f), Some(o)) = (f, item.as_object_mut()) else {
+                continue;
+            };
+            o.insert("size".into(), json!(f.key.0));
+            if !ff {
+                continue;
+            }
+            let meta = st.vmeta.get(&f.native).filter(|m| m.key == f.key);
+            if meta.is_none() {
+                unprobed.push(f.clone());
+            }
+            let probe = meta.and_then(|m| m.probe.as_ref());
+            if !o.contains_key("duration") {
+                if let Some(d) = probe.and_then(|p| p.duration) {
+                    o.insert("duration".into(), json!(d));
+                }
+            }
+            o.insert("play".into(), json!(video::classify(&dot_ext(&f.path), probe).as_str()));
+            o.insert("thumb".into(), json!(true));
+        }
+    }
+    if !unprobed.is_empty() {
+        spawn_probes(sh.clone(), unprobed);
+    }
     Json(Value::Array(list)).into_response()
+}
+
+#[derive(Clone)]
+struct VideoFile {
+    native: String,
+    path: PathBuf,
+    key: (u64, u128),
+}
+
+/// ".mkv" for F:/v/x.MKV; "" without an extension.
+fn dot_ext(p: &Path) -> String {
+    p.extension().map(|e| format!(".{}", e.to_string_lossy().to_ascii_lowercase())).unwrap_or_default()
+}
+
+/// ffprobe the files one at a time, then tell open phones to reload the list.
+/// One run at a time: a second call while one runs is dropped (the next list
+/// request picks up whatever it missed).
+fn spawn_probes(sh: Arc<RemoteServer>, files: Vec<VideoFile>) {
+    let cancel = {
+        let mut st = sh.st();
+        if st.probing {
+            return;
+        }
+        st.probing = true;
+        st.run_token.clone()
+    };
+    tokio::spawn(async move {
+        let mut changed = false;
+        if let Some(tools) = video::tools() {
+            for f in files {
+                if cancel.is_cancelled() {
+                    break;
+                }
+                let fresh = sh.st().vmeta.get(&f.native).is_some_and(|m| m.key == f.key);
+                if fresh {
+                    continue;
+                }
+                let path = f.path.clone();
+                let probe = tokio::task::spawn_blocking(move || video::probe(tools, &path)).await.ok().flatten();
+                sh.st().vmeta.insert(f.native, VMeta { key: f.key, probe });
+                changed = true;
+            }
+        }
+        let mut st = sh.st();
+        st.probing = false;
+        if changed && !cancel.is_cancelled() {
+            broadcast(&st, "event: videos\ndata: {}\n\n");
+        }
+    });
+}
+
+/// The probe for one video: from the cache, else ffprobe now (and cache it).
+async fn probe_now(sh: &RemoteServer, tools: &'static video::Tools, f: &VideoFile) -> Option<video::Probe> {
+    if let Some(m) = sh.st().vmeta.get(&f.native).filter(|m| m.key == f.key) {
+        return m.probe.clone();
+    }
+    let path = f.path.clone();
+    let probe = tokio::task::spawn_blocking(move || video::probe(tools, &path)).await.ok().flatten();
+    sh.st().vmeta.insert(f.native.clone(), VMeta { key: f.key, probe: probe.clone() });
+    probe
+}
+
+/// The video behind an id: resolved on disk, with its size + modified time.
+async fn video_file(sh: &RemoteServer, id: &str) -> Option<VideoFile> {
+    let native = sh.native_path(Kind::Video, id)?;
+    let resolve = sh.resolve;
+    tokio::task::spawn_blocking(move || {
+        let path = resolve(&native)?;
+        let key = video::file_key(&path)?;
+        Some(VideoFile { native, path, key })
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// A small JPEG from inside the video, made once and kept on disk.
+async fn video_thumb(State(sh): Shared, headers: HeaderMap, UrlPath(id): UrlPath<String>) -> Response {
+    // Loading pictures isn't watching: it doesn't keep the PC awake.
+    if let Err(r) = sh.check_auth(&headers, false) {
+        return r;
+    }
+    let Some(tools) = video::tools() else {
+        return text_status(StatusCode::NOT_FOUND, "ffmpeg is not installed on the PC");
+    };
+    let Some(f) = video_file(&sh, &id).await else {
+        return text_status(StatusCode::NOT_FOUND, "unknown id");
+    };
+    let dest = video::thumb_path(&sh.thumb_dir, &f.path, f.key.0, f.key.1);
+    let jpeg = |b: Vec<u8>| {
+        (
+            [(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "private, max-age=86400")],
+            b,
+        )
+            .into_response()
+    };
+    let cached = dest.clone();
+    if let Ok(Ok(b)) = tokio::task::spawn_blocking(move || std::fs::read(cached)).await {
+        return jpeg(b);
+    }
+    let duration = probe_now(&sh, tools, &f).await.and_then(|p| p.duration);
+    let Ok(_permit) = sh.thumb_jobs.acquire().await else {
+        return text_status(StatusCode::SERVICE_UNAVAILABLE, "busy");
+    };
+    let made = tokio::task::spawn_blocking(move || {
+        let jpg = video::thumbnail(tools, &f.path, video::thumb_time(duration))?;
+        if let Some(dir) = dest.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let part = dest.with_extension("part");
+        if std::fs::write(&part, &jpg).is_ok() && std::fs::rename(&part, &dest).is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+        Some(jpg)
+    })
+    .await
+    .ok()
+    .flatten();
+    match made {
+        Some(b) => jpeg(b),
+        None => text_status(StatusCode::NOT_FOUND, "no picture"),
+    }
 }
 
 fn art_response(rec: ArtRec) -> Response {
@@ -781,12 +1216,197 @@ pub(crate) fn extract_cover(path: &Path) -> Option<(String, Vec<u8>)> {
     Some((mime, pic.data().to_vec()))
 }
 
-async fn stream_audio(State(sh): Shared, headers: HeaderMap, UrlPath(id): UrlPath<String>) -> Response {
-    stream_from(sh, Kind::Audio, id, headers).await
+async fn stream_audio(State(sh): Shared, headers: HeaderMap, uri: Uri, UrlPath(id): UrlPath<String>) -> Response {
+    let saver = uri.query().is_some_and(|q| q.split('&').any(|kv| kv == "q=saver"));
+    if saver {
+        stream_saver(sh, id, headers).await
+    } else {
+        stream_from(sh, Kind::Audio, id, headers).await
+    }
 }
 
-async fn stream_video(State(sh): Shared, headers: HeaderMap, UrlPath(id): UrlPath<String>) -> Response {
-    stream_from(sh, Kind::Video, id, headers).await
+/// The file as it is (with Range), or `?mode=remux|convert|saver&t=SECONDS`:
+/// converted by ffmpeg while it streams, starting `t` seconds in.
+async fn stream_video(State(sh): Shared, headers: HeaderMap, uri: Uri, UrlPath(id): UrlPath<String>) -> Response {
+    let mut mode = None;
+    let mut start = 0.0_f64;
+    for kv in uri.query().unwrap_or("").split('&') {
+        match kv.split_once('=') {
+            Some(("mode", m)) => mode = video::Mode::parse(m),
+            Some(("t", t)) => start = t.parse::<f64>().ok().filter(|t| t.is_finite() && *t > 0.0).unwrap_or(0.0),
+            _ => {}
+        }
+    }
+    match mode {
+        None => stream_from(sh, Kind::Video, id, headers).await,
+        Some(mode) => stream_converted(sh, id, headers, mode, start).await,
+    }
+}
+
+/// How long ffmpeg may take to send its first bytes before the phone is told
+/// the video can't be converted.
+const CONVERT_FIRST_BYTES: Duration = Duration::from_secs(45);
+
+/// Stream ffmpeg's output: no Range (it can't seek), so the phone restarts it
+/// at a new `t` to seek. `X-Brutal-Video` says what it did.
+async fn stream_converted(sh: Arc<RemoteServer>, id: String, headers: HeaderMap, mode: video::Mode, start: f64) -> Response {
+    let token = match sh.require_auth(&headers) {
+        Ok((t, _)) => t,
+        Err(r) => return r,
+    };
+    let Some(tools) = video::tools() else {
+        return text_status(StatusCode::NOT_IMPLEMENTED, "ffmpeg is not installed on the PC");
+    };
+    let Some(f) = video_file(&sh, &id).await else {
+        return text_status(StatusCode::NOT_FOUND, "unknown id");
+    };
+    let probe = probe_now(&sh, tools, &f).await;
+    // A phone asking for a conversion gets one (it couldn't play the file as
+    // it is); a repackage turns into a conversion when the codecs need it.
+    let mode = match (mode, video::classify(&dot_ext(&f.path), probe.as_ref())) {
+        (video::Mode::Remux, video::Play::Convert) => video::Mode::Convert,
+        (m, _) => m,
+    };
+    let plan = video::plan(mode, probe.as_ref());
+    let cancel = {
+        let mut st = sh.st();
+        let c = st.run_token.child_token();
+        if let Some(old) = st.vstreams.insert(token, c.clone()) {
+            old.cancel();
+        }
+        c
+    };
+    let mut child = match video::spawn_stream(tools, &video::stream_args(&f.path, start, &plan)) {
+        Ok(c) => c,
+        Err(e) => {
+            log::warn!("[remote] could not start ffmpeg: {e}");
+            return text_status(StatusCode::INTERNAL_SERVER_ERROR, "could not start ffmpeg");
+        }
+    };
+    let Some(stdout) = child.stdout.take() else {
+        return text_status(StatusCode::INTERNAL_SERVER_ERROR, "could not start ffmpeg");
+    };
+    let mut reader = ReaderStream::with_capacity(stdout, 64 * 1024);
+    // Wait for the first bytes so a file ffmpeg can't read is an error, not a
+    // black player.
+    let first = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => None,
+        r = tokio::time::timeout(CONVERT_FIRST_BYTES, reader.next()) => match r {
+            Ok(Some(Ok(b))) => Some(b),
+            _ => None,
+        },
+    };
+    let Some(first) = first else {
+        log::warn!("[remote] ffmpeg sent nothing for {}", f.path.display());
+        return text_status(StatusCode::UNPROCESSABLE_ENTITY, "this video could not be converted");
+    };
+    // The child rides along: dropping the body (phone gone, seeked, server
+    // stopped) kills ffmpeg.
+    let rest = futures_util::stream::unfold((reader, child, cancel), |(mut rd, child, cancel)| async move {
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => None,
+            m = rd.next() => match m {
+                Some(Ok(b)) => Some((Ok::<Bytes, Infallible>(b), (rd, child, cancel))),
+                _ => None,
+            },
+        }
+    });
+    let body = futures_util::stream::once(async move { Ok::<Bytes, Infallible>(first) }).chain(rest);
+    Response::builder()
+        .header(header::CONTENT_TYPE, if plan.webm { "video/webm" } else { "video/mp4" })
+        .header(header::CACHE_CONTROL, "no-store")
+        .header(header::ACCEPT_RANGES, "none")
+        .header("X-Brutal-Video", mode.as_str())
+        .body(Body::from_stream(body))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+/// Data saver: the song as 128 kbps MP3. Served from the disk cache when it
+/// was converted before (with Range, so seeking works); otherwise converted
+/// now and streamed while it is written to the cache. Files that would not get
+/// smaller are served as they are. `X-Brutal-Saver` says which one it was.
+async fn stream_saver(sh: Arc<RemoteServer>, id: String, headers: HeaderMap) -> Response {
+    if let Err(r) = sh.require_auth(&headers) {
+        return r;
+    }
+    let Some(native) = sh.native_path(Kind::Audio, &id) else {
+        return text_status(StatusCode::NOT_FOUND, "unknown id");
+    };
+    let resolve = sh.resolve;
+    let cache_dir = sh.saver_dir.clone();
+    let found = tokio::task::spawn_blocking(move || {
+        let p = resolve(&native)?;
+        let md = std::fs::metadata(&p).ok()?;
+        if !md.is_file() {
+            return None;
+        }
+        let size = md.len();
+        if !transcode::worth_transcoding(&p) {
+            return Some((p, size, None));
+        }
+        let dest = transcode::cache_path(&cache_dir, &p, size, transcode::SAVER_KBPS);
+        let cached = std::fs::metadata(&dest).ok().filter(|m| m.is_file()).map(|m| m.len());
+        Some((p, size, Some((dest, cached))))
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some((path, size, conv)) = found else {
+        return text_status(StatusCode::NOT_FOUND, "file not found");
+    };
+    let cancel = sh.st().run_token.clone();
+    let (dest, cached) = match conv {
+        None => return serve_file(&path, size, &headers, cancel, Some(false)).await,
+        Some(c) => c,
+    };
+    if let Some(len) = cached {
+        return serve_file(&dest, len, &headers, cancel, Some(true)).await;
+    }
+
+    // Convert now: chunks go to the phone as they are made, and to the cache.
+    let (tx, rx) = mpsc::channel::<Bytes>(32);
+    let job_cancel = cancel.clone();
+    tokio::task::spawn_blocking(move || {
+        let res = transcode::transcode_to_cache(
+            &path,
+            &dest,
+            transcode::SAVER_KBPS,
+            |chunk| tx.blocking_send(Bytes::copy_from_slice(chunk)).is_ok(),
+            || !job_cancel.is_cancelled(),
+        );
+        if let Err(e) = res {
+            log::warn!("[remote] data saver could not convert {}: {e}", path.display());
+        }
+    });
+    let stream = futures_util::stream::unfold((rx, cancel), |(mut rx, cancel)| async move {
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => None,
+            m = rx.recv() => m.map(|b| (Ok::<Bytes, Infallible>(b), (rx, cancel))),
+        }
+    });
+    Response::builder()
+        .header(header::CONTENT_TYPE, "audio/mpeg")
+        .header(header::CACHE_CONTROL, "no-store")
+        .header("X-Brutal-Saver", "1")
+        .body(Body::from_stream(stream))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+/// `{ ip, url, qr, httpsUrl, httpsQr }` for this PC's tailnet, or None.
+fn tailnet_info(port: u16, pin: &str) -> Option<Value> {
+    let ip = tailnet::tailnet_ipv4()?;
+    let url = format!("http://{ip}:{port}");
+    let https = tailnet::https_url_for_port(port);
+    Some(json!({
+        "ip": ip.to_string(),
+        "url": url,
+        "qr": qr_data_url(&format!("{url}/?pin={pin}")),
+        "httpsUrl": https,
+        "httpsQr": https.as_ref().and_then(|h| qr_data_url(&format!("{h}/?pin={pin}"))),
+    }))
 }
 
 fn text_status(status: StatusCode, body: &'static str) -> Response {
@@ -818,14 +1438,28 @@ async fn stream_from(sh: Arc<RemoteServer>, kind: Kind, id: String, headers: Hea
     let Some((path, size)) = found else {
         return text_status(StatusCode::NOT_FOUND, "file not found");
     };
+    let cancel = sh.st().run_token.clone();
+    serve_file(&path, size, &headers, cancel, None).await
+}
 
+/// A file with Range support (206 for a byte range, 200 for all of it).
+async fn serve_file(
+    path: &Path,
+    size: u64,
+    headers: &HeaderMap,
+    cancel: CancellationToken,
+    saver: Option<bool>,
+) -> Response {
+    let path = path.to_path_buf();
     let range_header = headers
         .get(header::RANGE)
         .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned());
-    let builder = Response::builder()
+    let mut builder = Response::builder()
         .header(header::ACCEPT_RANGES, "bytes")
         .header(header::CONTENT_TYPE, mime_for(&path));
-    let cancel = sh.st().run_token.clone();
+    if let Some(s) = saver {
+        builder = builder.header("X-Brutal-Saver", if s { "1" } else { "0" });
+    }
 
     let res = match parse_range(range_header.as_deref(), size) {
         Some(Err(())) => builder
@@ -1013,13 +1647,32 @@ pub(crate) fn device_name(ua: &str) -> String {
     format!("{plat} \u{b7} {br}")
 }
 
-fn client_ip(addr: &SocketAddr) -> String {
-    let s = addr.ip().to_string().replace("::ffff:", "");
-    if s.is_empty() {
-        "?".to_owned()
-    } else {
-        s
+/// The phone's own address. `tailscale serve` connects from this PC, so every
+/// https:// request arrives from 127.0.0.1 with the phone's address appended to
+/// X-Forwarded-For. Only the last entry was written by that proxy (a client
+/// can send its own header, which the proxy keeps in front), and the header is
+/// only believed on loopback, so a phone on the LAN can't pretend.
+pub(crate) fn real_ip(addr: &SocketAddr, headers: &HeaderMap) -> IpAddr {
+    let peer = addr.ip().to_canonical();
+    if peer.is_loopback() {
+        let forwarded = headers
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.rsplit(',').next())
+            .and_then(|v| v.trim().parse::<IpAddr>().ok());
+        if let Some(ip) = forwarded {
+            return ip.to_canonical();
+        }
     }
+    peer
+}
+
+/// Tailscale ties each 100.64/10 address to one device's keys, so a trusted
+/// device on the same address is the same phone. LAN addresses change hands
+/// (DHCP), so they never pass trust on.
+fn same_phone_is_trusted(st: &St, ip: IpAddr) -> bool {
+    let IpAddr::V4(v4) = ip else { return false };
+    tailnet::is_tailnet_ip(v4) && st.devices.iter().any(|d| d.trusted && d.ip == v4.to_string())
 }
 
 /// First non-internal IPv4 address (what the phone connects to).

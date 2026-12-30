@@ -11,8 +11,23 @@ import { playableUrl } from '../platform/mediaUrl';
 // calls `onPlay` so App can pause the music — the one and only coupling point,
 // and it lives at the App composition seam, not inside either engine.
 
+/** Lets the phone remote play / pause this player while it is open. */
+export const videoPlayerRemote: { toggle: (() => void) | null } = { toggle: null };
+
+/** Where to start a clip the phone put on screen. `n` is when it was asked
+ *  (ms): a new one per request, and stale after START_AT_FRESH_MS, so opening
+ *  the clip on the PC later starts it normally. */
+export interface VideoStartAt {
+  id: string;
+  at: number;
+  n: number;
+}
+const START_AT_FRESH_MS = 15_000;
+
 interface VideoPlayerWindowProps {
   video: VideoItem | null;
+  /** Start this clip at a position (from the phone remote). */
+  startAt?: VideoStartAt | null;
   /** Fired when this player starts playing, so App can pause the music engine. */
   onPlay: () => void;
   /** Report metadata learned from the element back to the library (persisted). */
@@ -26,6 +41,7 @@ interface VideoPlayerWindowProps {
 
 export const VideoPlayerWindow: React.FC<VideoPlayerWindowProps> = ({
   video,
+  startAt = null,
   onPlay,
   onMeta,
   onPlayingChange,
@@ -48,6 +64,34 @@ export const VideoPlayerWindow: React.FC<VideoPlayerWindowProps> = ({
   onPlayingChangeRef.current = onPlayingChange;
   const onEndedRef = React.useRef(onEnded);
   onEndedRef.current = onEnded;
+  const startAtRef = React.useRef<VideoStartAt | null>(startAt);
+  startAtRef.current = startAt;
+  const appliedStart = React.useRef(-1);
+
+  // Seek to the phone's spot once per request: on load, or now if this clip is
+  // already loaded (the phone sent the clip that's on screen).
+  const applyStart = (el: HTMLVideoElement) => {
+    const s = startAtRef.current;
+    if (!s || !video || s.id !== video.id || appliedStart.current === s.n) return;
+    if (Date.now() - s.n > START_AT_FRESH_MS) return;
+    appliedStart.current = s.n;
+    if (s.at > 0) el.currentTime = s.at;
+    el.play().catch(() => {});
+  };
+  React.useEffect(() => {
+    const el = videoRef.current;
+    if (el && el.readyState >= 1) applyStart(el);
+  }, [startAt?.n, video?.id]);
+
+  React.useEffect(() => {
+    videoPlayerRemote.toggle = () => {
+      const el = videoRef.current;
+      if (!el) return;
+      if (el.paused) el.play().catch(() => {});
+      else el.pause();
+    };
+    return () => { videoPlayerRemote.toggle = null; };
+  }, []);
 
   // When the selected video changes, reset transport state and autoplay it.
   React.useEffect(() => {
@@ -69,6 +113,7 @@ export const VideoPlayerWindow: React.FC<VideoPlayerWindowProps> = ({
     const el = videoRef.current;
     if (!el || !video) return;
     setDuration(el.duration || 0);
+    applyStart(el);
     onMetaRef.current(video.id, {
       duration: isFinite(el.duration) ? el.duration : undefined,
       width: el.videoWidth || undefined,

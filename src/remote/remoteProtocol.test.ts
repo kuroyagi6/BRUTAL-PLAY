@@ -26,6 +26,9 @@ function spyTransport(isPlaying: boolean) {
     toggleShuffle: () => calls.push('shuffle'),
     toggleRepeat: () => calls.push('repeat'),
     playTrackId: (id) => calls.push('play:' + id),
+    playVideoId: (id, at) => calls.push('video:' + id + '@' + at),
+    toggleVideo: () => calls.push('vtoggle'),
+    stopVideo: () => calls.push('vstop'),
   };
   return { t, calls };
 }
@@ -140,3 +143,21 @@ function spyTransport(isPlaying: boolean) {
 }
 
 console.log('remoteProtocol.test.ts: all assertions passed');
+
+// playVideo carries where the phone was; junk positions start at 0, and the
+// video commands are passed through (and skipped by a PC without a player).
+{
+  const v = spyTransport(false);
+  const cmd = parseRemoteCommand({ type: 'playVideo', value: 'v1', at: 754.5 });
+  assert.deepStrictEqual(cmd, { type: 'playVideo', value: 'v1', at: 754.5 });
+  applyRemoteCommand(cmd!, v.t);
+  applyRemoteCommand(parseRemoteCommand({ type: 'playVideo', value: 'v2', at: 'x' })!, v.t);
+  applyRemoteCommand(parseRemoteCommand({ type: 'playVideo', value: 'v3', at: -4 })!, v.t);
+  applyRemoteCommand(parseRemoteCommand({ type: 'videoToggle' })!, v.t);
+  applyRemoteCommand(parseRemoteCommand({ type: 'videoStop' })!, v.t);
+  assert.deepStrictEqual(v.calls, ['video:v1@754.5', 'video:v2@0', 'video:v3@0', 'vtoggle', 'vstop']);
+  assert.strictEqual(parseRemoteCommand({ type: 'playVideo', value: '' }), null);
+  const bare: RemoteTransport = { ...v.t, playVideoId: undefined, toggleVideo: undefined, stopVideo: undefined };
+  applyRemoteCommand({ type: 'videoToggle' }, bare); // no throw
+  console.log('ok: video commands');
+}

@@ -144,6 +144,23 @@ export function parseWikidataEnwikiTitle(json: any, qid: string): string | null 
  */
 export const PROFILE_VERSION = 2;
 
+/** How long an `incomplete` row is trusted before it's looked up again. */
+export const INCOMPLETE_RETRY_MS = 30 * 60 * 1000;
+
+/**
+ * Whether a cached row can be served as-is. Rows from an older resolver are a
+ * miss (see PROFILE_VERSION); so is an `incomplete` row once it's old enough
+ * that MusicBrainz has likely recovered.
+ */
+export function isProfileFresh(
+  p: { v?: number; incomplete?: boolean; fetchedAt: number } | undefined | null,
+  now = Date.now()
+): boolean {
+  if (!p || (p.v ?? 1) < PROFILE_VERSION) return false;
+  if (p.incomplete && now - p.fetchedAt > INCOMPLETE_RETRY_MS) return false;
+  return true;
+}
+
 /**
  * Resolve a full profile for an artist name by sequencing the calls above
  * through `get`. Returns a profile with whatever could be found (never throws
@@ -170,7 +187,25 @@ export async function resolveArtistProfile(
 
   const deezerSource = image?.link ? [{ label: 'Deezer', url: image.link }] : [];
 
-  const artist = parseMbArtist(await get(mbArtistSearchUrl(name)));
+  // MusicBrainz sheds load with 503s (sometimes for minutes). That used to throw
+  // out of here and discard the Deezer photo already in hand. Now: with a photo,
+  // keep it as an `incomplete` row the next lookup will finish; without one,
+  // there's nothing to keep, so the transport error propagates as before.
+  let mbSearch: unknown;
+  try {
+    mbSearch = await get(mbArtistSearchUrl(name));
+  } catch (e) {
+    if (!image) throw e;
+    return {
+      ...base,
+      imageUrl: image.imageUrl,
+      thumbUrl: image.thumbUrl,
+      sources: deezerSource,
+      incomplete: true,
+    };
+  }
+
+  const artist = parseMbArtist(mbSearch);
   if (!artist) {
     // MusicBrainz doesn't know this name — but if Deezer had a photo, this is a
     // partial hit, not a miss. Only a profile with NOTHING in it is `notFound`.
@@ -192,7 +227,13 @@ export async function resolveArtistProfile(
     ],
   };
 
-  const rels = parseRelations(await get(mbArtistRelationsUrl(artist.mbid)));
+  let rels: ReturnType<typeof parseRelations>;
+  try {
+    rels = parseRelations(await get(mbArtistRelationsUrl(artist.mbid)));
+  } catch {
+    // Same MusicBrainz hiccup one call later: keep what we have, finish later.
+    return { ...profile, incomplete: true };
+  }
   if (rels.tags.length) profile.tags = rels.tags;
 
   // Find an English Wikipedia title, either directly or via Wikidata.

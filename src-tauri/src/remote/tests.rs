@@ -120,14 +120,17 @@ fn qr_is_an_svg_data_url_with_a_one_module_margin() {
 
 #[test]
 fn page_is_the_js_page_verbatim() {
-    // node: PAGE.length === 23091 (UTF-16 units), LF line endings only.
-    assert_eq!(PAGE.encode_utf16().count(), 23091);
+    // PAGE.length in UTF-16 units (23091 as ported; grew with preloading,
+    // lock-screen controls, data saver, saved songs, the keep-awake ping and
+    // the install button).
+    // LF line endings only.
+    assert_eq!(PAGE.encode_utf16().count(), 61527);
     assert!(!PAGE.contains('\r'));
     assert!(PAGE.starts_with("<!doctype html>\n<html lang=\"en\">"));
     assert!(PAGE.ends_with("</html>"));
     // The template literal's `\\?` must have become `\?`.
     assert!(PAGE.contains("location.search.replace(/^\\?/,'')"));
-    for marker in ["fetch('/auth'", "new EventSource('/events')", "'/stream/'+", "'/vstream/'+", "'/art/'+"] {
+    for marker in ["fetch('/auth'", "new EventSource('/events')", "'/stream/'+", "'/vstream/'+", "'/art/'+", "URL.createObjectURL(b)", "?q=saver", "new MediaMetadata(", "caches.open(SAVE_CACHE)", "register('/sw.js')", "fetch('/alive'", "rel=\"manifest\"", "beforeinstallprompt", "showInstallHelp", "fetch('/me'", "keepPcAwake(Date.now(), vid)", "addEventListener('videos'", "'/vthumb/'+", "'?mode='+mode", "'vpos:'+", "window.cmd('playVideo'", "vwrap.requestFullscreen()", "setQuality('saver')", "weakSignal();"] {
         assert!(PAGE.contains(marker), "{marker}");
     }
 }
@@ -523,7 +526,7 @@ async fn every_data_route_requires_a_valid_token() {
     let h = H::start(vec![], None).await;
     let _real = h.login().await;
     for cookie in [None, Some("bt=deadbeef"), Some("bt="), Some("other=1")] {
-        for p in ["/events", "/library", "/videos", "/art/x", "/stream/x", "/vstream/x"] {
+        for p in ["/events", "/library", "/videos", "/art/x", "/stream/x", "/vstream/x", "/vstream/x?mode=saver", "/vthumb/x", "/alive", "/me"] {
             let r = h.get(p, cookie).await;
             assert_eq!(r.status(), 401, "{p} {cookie:?}");
             assert_eq!(json_of(r).await, json!({ "error": "auth required" }));
@@ -561,7 +564,7 @@ async fn auth_checks_the_pin_and_registers_an_untrusted_device() {
     let set = r.headers()["set-cookie"].to_str().unwrap().to_owned();
     assert_eq!(json_of(r).await, json!({ "ok": true, "trusted": false }));
     let token = set.strip_prefix("bt=").unwrap().split(';').next().unwrap();
-    assert_eq!(set, format!("bt={token}; Path=/; Max-Age=86400; SameSite=Lax; HttpOnly"));
+    assert_eq!(set, format!("bt={token}; Path=/; Max-Age=2592000; SameSite=Lax; HttpOnly"));
     assert!(token.len() == 36 && token.bytes().all(|b| b.is_ascii_hexdigit()));
 
     let devs = h.s.list_devices();
@@ -914,4 +917,317 @@ async fn port_fallback_skips_busy_ports() {
 
     let (none, _) = server_with(vec![], None, vec![]);
     assert_eq!(none.start().await.unwrap_err(), "no free port");
+}
+
+#[tokio::test]
+async fn data_saver_converts_once_then_serves_the_cached_mp3_with_ranges() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = dir.path().join("tone.wav");
+    super::transcode::tests::write_wav(&wav);
+    let small = dir.path().join("small.mp3");
+    std::fs::write(&small, mpeg_frames()).unwrap();
+    let h = H::start(vec![], None).await;
+    let cookie = h.login().await;
+    h.s.set_library(Some(&json!([
+        { "id": "w", "nativePath": wav.to_string_lossy() },
+        { "id": "m", "nativePath": small.to_string_lossy() },
+    ])));
+
+    // Needs a token like every other data route.
+    assert_eq!(h.get("/stream/w?q=saver", None).await.status(), 401);
+
+    // First time: converted on the fly, streamed without a length.
+    let r = h.get("/stream/w?q=saver", Some(&cookie)).await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["content-type"], "audio/mpeg");
+    assert_eq!(r.headers()["x-brutal-saver"], "1");
+    let first = r.bytes().await.unwrap();
+    assert!(first.len() > 20_000 && first.len() < 45_000, "{}", first.len());
+    assert_eq!((first[0], first[1] & 0xE0), (0xFF, 0xE0));
+
+    // The cache is written by the conversion task; give it a moment to rename.
+    let mut cached = None;
+    for _ in 0..50 {
+        let r = h.get("/stream/w?q=saver", Some(&cookie)).await;
+        if r.headers().get("content-length").is_some() {
+            cached = Some(r);
+            break;
+        }
+        let _ = r.bytes().await;
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let r = cached.expect("second request served from the cache");
+    assert_eq!(r.headers()["x-brutal-saver"], "1");
+    assert_eq!(r.headers()["content-length"], first.len().to_string().as_str());
+    assert_eq!(r.bytes().await.unwrap(), first);
+    let r = h.ranged("/stream/w?q=saver", &cookie, "bytes=0-9").await;
+    assert_eq!(r.status(), 206);
+    assert_eq!(r.bytes().await.unwrap().as_ref(), &first[..10]);
+
+    // Full-quality requests are untouched, and a small MP3 isn't re-encoded.
+    let r = h.get("/stream/w", Some(&cookie)).await;
+    assert_eq!(r.headers()["content-type"], "audio/wav");
+    assert!(r.headers().get("x-brutal-saver").is_none());
+    let r = h.get("/stream/m?q=saver", Some(&cookie)).await;
+    assert_eq!(r.headers()["x-brutal-saver"], "0");
+    assert_eq!(r.bytes().await.unwrap().as_ref(), &mpeg_frames()[..]);
+}
+
+#[tokio::test]
+async fn service_worker_is_served_without_auth() {
+    let h = H::start(vec![], None).await;
+    let r = h.get("/sw.js", None).await;
+    assert_eq!(r.status(), 200);
+    assert!(r.headers()["content-type"].to_str().unwrap().starts_with("application/javascript"));
+    let body = r.text().await.unwrap();
+    assert!(body.contains("caches.open(SHELL)") && body.contains("addEventListener('fetch'"));
+}
+
+#[tokio::test]
+async fn a_playing_phone_keeps_the_pc_awake_until_it_goes_quiet() {
+    let h = H::start(vec![], None).await;
+    let now = std::time::Instant::now();
+    assert!(!h.s.phone_busy(now));
+    assert_eq!(h.s.status()["awake"], json!(false));
+
+    let cookie = h.login().await;
+    assert_eq!(h.get("/alive", Some(&cookie)).await.status(), 204);
+    let now = std::time::Instant::now();
+    assert!(h.s.phone_busy(now));
+    assert!(!h.s.phone_busy(now + Duration::from_secs(11 * 60)), "idle after 10 minutes");
+
+    // The ping wakes the loop at once; it doesn't wait for its 20 s check.
+    // (Only Windows creates a real power request.)
+    if cfg!(windows) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while h.s.status()["awake"] != json!(true) {
+            assert!(std::time::Instant::now() < deadline, "power request not held");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+    h.s.stop().await;
+    assert_eq!(h.s.status()["awake"], json!(false));
+}
+
+#[tokio::test]
+async fn install_manifest_and_icons_are_served_without_auth() {
+    let h = H::start(vec![], None).await;
+    let r = h.get("/manifest.webmanifest", None).await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["content-type"], "application/manifest+json");
+    let m = json_of(r).await;
+    assert_eq!(m["display"], json!("standalone"));
+    assert_eq!(m["start_url"], json!("/"));
+    let icons = m["icons"].as_array().unwrap();
+    assert!(icons.iter().any(|i| i["purpose"] == json!("maskable")));
+    for icon in icons {
+        let r = h.get(icon["src"].as_str().unwrap(), None).await;
+        assert_eq!(r.status(), 200, "{icon}");
+        assert_eq!(r.headers()["content-type"], "image/png");
+        let png = r.bytes().await.unwrap();
+        assert_eq!(&png[1..4], b"PNG");
+        // IHDR width and height must match the manifest's "sizes".
+        let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
+        let height = u32::from_be_bytes(png[20..24].try_into().unwrap());
+        assert_eq!(format!("{width}x{height}"), icon["sizes"].as_str().unwrap());
+    }
+}
+
+#[test]
+fn real_ip_believes_the_proxy_only_on_loopback_and_only_its_last_entry() {
+    use std::net::SocketAddr;
+    let xff = |v: &str| {
+        let mut h = HeaderMap::new();
+        h.insert("x-forwarded-for", HeaderValue::from_str(v).unwrap());
+        h
+    };
+    let local: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+    let lan: SocketAddr = "192.168.1.20:5000".parse().unwrap();
+    let mapped: SocketAddr = "[::ffff:192.168.1.20]:5000".parse().unwrap();
+    assert_eq!(real_ip(&local, &xff("100.120.185.58")).to_string(), "100.120.185.58");
+    // A client's own header comes first; tailscale serve appends the real one.
+    assert_eq!(real_ip(&local, &xff("100.120.185.58, 10.0.0.9")).to_string(), "10.0.0.9");
+    assert_eq!(real_ip(&local, &HeaderMap::new()).to_string(), "127.0.0.1");
+    assert_eq!(real_ip(&local, &xff("garbage")).to_string(), "127.0.0.1");
+    // Straight from the LAN the header is ignored.
+    assert_eq!(real_ip(&lan, &xff("100.120.185.58")).to_string(), "192.168.1.20");
+    assert_eq!(real_ip(&mapped, &HeaderMap::new()).to_string(), "192.168.1.20");
+}
+
+fn trusted_record(ip: &str) -> Value {
+    json!({ "id": "aaaa", "token": "t0ken-of-the-trusted-phone", "name": "Android · Firefox",
+            "ip": ip, "firstSeen": 1, "lastSeen": 1, "trusted": true })
+}
+
+async fn login_via_proxy(h: &H, forwarded: &str) -> (String, Value) {
+    let r = h.c.post(h.url("/auth")).header("User-Agent", IPHONE).header("X-Forwarded-For", forwarded)
+        .json(&json!({ "pin": PIN })).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    let cookie = r.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+    (cookie, json_of(r).await)
+}
+
+#[tokio::test]
+async fn a_trusted_phone_stays_trusted_on_the_https_address() {
+    // Trusted on http://100.x; signing in again through tailscale serve
+    // (127.0.0.1 + X-Forwarded-For) is the same phone, so it may control the PC.
+    let h = H::start(vec![trusted_record("100.120.185.58")], None).await;
+    let (cookie, body) = login_via_proxy(&h, "100.120.185.58").await;
+    assert_eq!(body["trusted"], json!(true));
+    assert_eq!(h.command(&cookie, json!({ "type": "toggle" })).await.status(), 204);
+    // The new record shows the phone's own address, not the proxy's.
+    assert!(h.s.list_devices().iter().any(|d| d["ip"] == json!("100.120.185.58") && d["id"] != json!("aaaa")));
+
+    // A spoofed header in front of the proxy's entry doesn't count.
+    let (cookie, body) = login_via_proxy(&h, "100.120.185.58, 100.101.102.103").await;
+    assert_eq!(body["trusted"], json!(false));
+    assert_eq!(h.command(&cookie, json!({ "type": "toggle" })).await.status(), 403);
+}
+
+#[tokio::test]
+async fn lan_addresses_never_pass_trust_on() {
+    let h = H::start(vec![trusted_record("192.168.1.20")], None).await;
+    let (cookie, body) = login_via_proxy(&h, "192.168.1.20").await;
+    assert_eq!(body["trusted"], json!(false));
+    assert_eq!(h.command(&cookie, json!({ "type": "toggle" })).await.status(), 403);
+}
+
+#[tokio::test]
+async fn me_reports_trust_and_adopts_it_for_an_earlier_sign_in() {
+    // Signed in on https before this change (recorded as 127.0.0.1, untrusted):
+    // its next /me from the trusted phone's tailnet address fixes the record.
+    let h = H::start(vec![trusted_record("100.120.185.58")], None).await;
+    let cookie = h.login().await;
+    let m = json_of(h.get("/me", Some(&cookie)).await).await;
+    assert_eq!(m, json!({ "name": "iPhone · Safari", "trusted": false }));
+    assert!(!h.s.phone_busy(std::time::Instant::now()), "trust checks don't keep the PC awake");
+
+    let r = h.c.get(h.url("/me")).header("Cookie", &cookie).header("X-Forwarded-For", "100.120.185.58").send().await.unwrap();
+    assert_eq!(json_of(r).await["trusted"], json!(true));
+    assert_eq!(h.command(&cookie, json!({ "type": "next" })).await.status(), 204);
+    let rec = h.s.list_devices().into_iter().find(|d| d["name"] == json!("iPhone · Safari")).unwrap();
+    assert_eq!((rec["trusted"].clone(), rec["ip"].clone()), (json!(true), json!("100.120.185.58")));
+}
+
+#[tokio::test]
+async fn open_phones_are_told_when_the_pcs_lists_change() {
+    let h = H::start(vec![], None).await;
+    let cookie = h.login().await;
+    let mut es = h.get("/events", Some(&cookie)).await;
+    let vids = json!([{ "id": "v1", "name": "Clip", "ext": ".mp4", "nativePath": "F:\\videos\\Clip.mp4" }]);
+    h.s.set_video_library(Some(&vids));
+    assert_eq!(next_chunk(&mut es).await.unwrap(), "event: videos\ndata: {}\n\n");
+
+    // The same list again (or only hidden fields changed): no reload.
+    let same = json!([{ "id": "v1", "name": "Clip", "ext": ".mp4", "nativePath": "G:\\moved\\Clip.mp4" }]);
+    h.s.set_video_library(Some(&same));
+    let songs = json!([{ "id": "t1", "name": "Song", "artist": "A", "nativePath": "x.mp3", "playCount": 1 }]);
+    h.s.set_library(Some(&songs));
+    assert_eq!(next_chunk(&mut es).await.unwrap(), "event: library\ndata: {}\n\n");
+    let replayed = json!([{ "id": "t1", "name": "Song", "artist": "A", "nativePath": "x.mp3", "playCount": 2 }]);
+    h.s.set_library(Some(&replayed));
+    h.s.push_state(Some(json!({ "name": "after" })));
+    // The next thing on the stream is the state push, not another reload.
+    assert_eq!(next_chunk(&mut es).await.unwrap(), format!("data: {}\n\n", json!({ "name": "after" })));
+
+    let r = h.get("/videos", Some(&cookie)).await;
+    assert_eq!(json_of(r).await, json!([{ "id": "v1", "name": "Clip", "ext": ".mp4" }]));
+}
+
+/// ffprobe a downloaded stream: (video codec, audio codec, height, duration).
+fn probe_bytes(dir: &Path, name: &str, bytes: &[u8]) -> super::video::Probe {
+    let f = dir.join(name);
+    std::fs::write(&f, bytes).unwrap();
+    super::video::probe(super::video::tools().unwrap(), &f).expect("ffprobe reads the stream")
+}
+
+#[tokio::test]
+async fn videos_get_sizes_lengths_thumbnails_and_play_converted() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(clip) = super::video::tests::make_clip(dir.path()) else {
+        eprintln!("ffmpeg not installed: skipped");
+        return;
+    };
+    let size = std::fs::metadata(&clip).unwrap().len();
+    let h = H::start(vec![], None).await;
+    let cookie = h.login().await;
+    h.s.set_video_library(Some(&json!([
+        { "id": "v", "name": "Clip", "ext": ".mkv", "nativePath": clip.to_string_lossy() },
+    ])));
+
+    // First look: the size at once; MKV is repackaged until the probe says more.
+    let first = json_of(h.get("/videos", Some(&cookie)).await).await;
+    assert_eq!(first[0]["size"], json!(size));
+    assert_eq!(first[0]["play"], "remux");
+    assert_eq!(first[0]["thumb"], true);
+    let dir_text = dir.path().to_string_lossy().replace('\\', "\\\\");
+    // The background probe adds the length.
+    let mut got = first;
+    for _ in 0..200 {
+        if got[0].get("duration").is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        got = json_of(h.get("/videos", Some(&cookie)).await).await;
+    }
+    assert!((got[0]["duration"].as_f64().unwrap() - 3.0).abs() < 0.2, "{got}");
+    assert_eq!(got[0]["play"], "remux");
+    assert!(!got.to_string().contains(&dir_text) && !got.to_string().contains("nativePath"), "{got}");
+
+    let r = h.get("/vthumb/v", Some(&cookie)).await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["content-type"], "image/jpeg");
+    let jpg = r.bytes().await.unwrap();
+    assert!(jpg.starts_with(&[0xFF, 0xD8]));
+    // Made once: the second one comes from the disk cache, byte for byte.
+    assert_eq!(h.get("/vthumb/v", Some(&cookie)).await.bytes().await.unwrap(), jpg);
+    assert_eq!(h.get("/vthumb/nope", Some(&cookie)).await.status(), 404);
+
+    // Repackaged from 1 s in: same codecs, about 2 s left, no byte ranges.
+    let r = h.get("/vstream/v?mode=remux&t=1", Some(&cookie)).await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["content-type"], "video/mp4");
+    assert_eq!(r.headers()["x-brutal-video"], "remux");
+    assert_eq!(r.headers()["accept-ranges"], "none");
+    let p = probe_bytes(dir.path(), "remux.mp4", &r.bytes().await.unwrap());
+    assert_eq!((p.video.as_deref(), p.audio.as_deref()), (Some("h264"), Some("aac")));
+
+    // Data saver: H.264 at most 480 tall (this clip is 240, kept).
+    let r = h.get("/vstream/v?mode=saver", Some(&cookie)).await;
+    assert_eq!(r.headers()["x-brutal-video"], "saver");
+    let p = probe_bytes(dir.path(), "saver.mp4", &r.bytes().await.unwrap());
+    assert_eq!((p.video.as_deref(), p.height), (Some("h264"), Some(240)));
+
+    // No mode (or one it doesn't know): the file as it is, with ranges.
+    let r = h.ranged("/vstream/v?mode=bogus", &cookie, "bytes=0-9").await;
+    assert_eq!(r.status(), 206);
+}
+
+#[tokio::test]
+async fn a_damaged_video_is_an_error_not_a_black_player() {
+    let dir = tempfile::tempdir().unwrap();
+    if super::video::tools().is_none() {
+        eprintln!("ffmpeg not installed: skipped");
+        return;
+    }
+    let junk = dir.path().join("junk.mkv");
+    std::fs::write(&junk, pattern(4096)).unwrap();
+    let h = H::start(vec![], None).await;
+    let cookie = h.login().await;
+    h.s.set_video_library(Some(&json!([{ "id": "j", "ext": ".mkv", "nativePath": junk.to_string_lossy() }])));
+    let r = h.get("/vstream/j?mode=convert", Some(&cookie)).await;
+    assert_eq!(r.status(), 422);
+    assert_eq!(h.get("/vthumb/j", Some(&cookie)).await.status(), 404);
+}
+
+#[tokio::test]
+async fn play_on_pc_screen_needs_a_trusted_phone_and_passes_the_spot() {
+    let h = H::start(vec![], None).await;
+    let cookie = h.login().await;
+    let body = json!({ "type": "playVideo", "value": "v1", "at": 754 });
+    assert_eq!(h.command(&cookie, body.clone()).await.status(), 403);
+    assert!(h.cmds.lock().unwrap().is_empty());
+    assert!(h.s.set_trusted(&h.device_id(0), true).await);
+    assert_eq!(h.command(&cookie, body.clone()).await.status(), 204);
+    assert_eq!(h.cmds.lock().unwrap().last(), Some(&body));
 }

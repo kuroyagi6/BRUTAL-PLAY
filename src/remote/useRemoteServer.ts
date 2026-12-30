@@ -24,7 +24,20 @@ export interface RemoteStatus {
   pin?: string;
   /** QR (data: URL) encoding url + ?pin= for one-scan access. */
   qr?: string | null;
+  /** Present while this PC is on Tailscale: the address that works away from home. */
+  tailscale?: RemoteTailnet | null;
+  /** True while a phone is using the remote, so this PC is kept from sleeping. */
+  awake?: boolean;
   error?: string;
+}
+
+/** This PC's Tailscale address, and the https:// one if `tailscale serve` publishes it. */
+export interface RemoteTailnet {
+  ip: string;
+  url: string;
+  qr?: string | null;
+  httpsUrl?: string | null;
+  httpsQr?: string | null;
 }
 
 /** A phone that has authenticated with the PIN. */
@@ -43,6 +56,7 @@ export interface RemoteDevice {
 interface RemoteBridge {
   remoteStart?: () => Promise<RemoteStatus>;
   remoteStop?: () => Promise<RemoteStatus>;
+  remoteStatus?: () => Promise<RemoteStatus>;
   remoteSetLibrary?: (entries: unknown[]) => void;
   remoteSetVideos?: (entries: unknown[]) => void;
   remotePushState?: (state: unknown) => void;
@@ -109,10 +123,17 @@ export function useRemoteServer({ enabled, player, videos, onStatus, onDevices }
     const api = bridge();
     if (!api?.remoteDevices) return;
     let alive = true;
+    let tick = 0;
     const poll = () => {
       api.remoteDevices!()
         .then((d) => { if (alive) onDevicesRef.current?.(d || []); })
         .catch(() => {});
+      // Status every ~15 s: the Tailscale address can appear after start.
+      if (tick++ % 5 === 4 && api.remoteStatus) {
+        api.remoteStatus()
+          .then((st) => { if (alive && st?.running) onStatusRef.current?.(st); })
+          .catch(() => {});
+      }
     };
     poll();
     const iv = window.setInterval(poll, 3000);

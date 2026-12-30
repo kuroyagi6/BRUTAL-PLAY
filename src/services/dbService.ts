@@ -99,6 +99,13 @@ const toStored = (
   syncedLyrics: track.syncedLyrics,
   genre: track.genre,
   explicit: track.explicit,
+  albumArtist: track.albumArtist,
+  year: track.year,
+  trackNo: track.trackNo,
+  trackTotal: track.trackTotal,
+  discNo: track.discNo,
+  composer: track.composer,
+  tagsCheckedAt: track.tagsCheckedAt,
 });
 
 export const saveTrack = async (track: Track, file?: File, coverBlob?: Blob, nativePath?: string) => {
@@ -320,6 +327,12 @@ export const clearAllData = async () => {
   await db.clear(WIRES_STORE);
   await db.clear(ARTISTS_STORE);
   await db.clear(MEANINGS_STORE);
+};
+
+/** Store a cover image under its hash (no-op when it's already there). */
+export const saveCover = async (hash: string, blob: Blob) => {
+  const db = await getDB();
+  if ((await db.getKey(COVERS_STORE, hash)) === undefined) await db.put(COVERS_STORE, blob, hash);
 };
 
 export const updateTrack = async (id: string, updates: Partial<StoredTrack>) => {

@@ -18,6 +18,15 @@ export interface Track {
   lyrics?: string;
   syncedLyrics?: { text: string; timestamp: number }[];
   genre?: string;
+  /** Filled by the tag editor or the auto-fill (the importer doesn't read these). */
+  albumArtist?: string;
+  year?: number;
+  trackNo?: number;
+  trackTotal?: number;
+  discNo?: number;
+  composer?: string;
+  /** When the auto-fill last looked this track up (so it isn't asked again). */
+  tagsCheckedAt?: number;
   nativePath?: string;
   /**
    * Content advisory. `true` = explicit, `false` = clean, `undefined` = unmarked
@@ -90,6 +99,12 @@ export interface ArtistProfile {
   fetchedAt: number;
   /** True when the lookup ran but found nothing — cached so we don't refetch. */
   notFound?: boolean;
+  /**
+   * True when MusicBrainz was unreachable (busy / rate-limited) mid-lookup: the
+   * row keeps whatever Deezer gave (the photo) but has no bio yet, so readers
+   * treat it as stale and look it up again later instead of trusting it.
+   */
+  incomplete?: boolean;
   /**
    * Resolver version that produced this row (PROFILE_VERSION in
    * services/artistProfile). Rows from an older resolver are treated as a cache

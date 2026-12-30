@@ -1,3 +1,4 @@
+import type { WidgetId } from '../widgets/widgetStore';
 // The vocabulary of the context-menu layer. No React, no DOM, no app state —
 // just the shapes that `registry.tsx` produces and `ContextMenu.tsx` renders.
 import type { LucideIcon } from 'lucide-react';
@@ -28,12 +29,14 @@ export type MenuItem =
  * and the new menu works everywhere — no changes to App.tsx.
  */
 export type MenuTarget =
-  | { kind: 'desktop'; stationsEnabled?: boolean; youtubeEnabled?: boolean }
+  | { kind: 'desktop'; stationsEnabled?: boolean; youtubeEnabled?: boolean; radarEnabled?: boolean }
   | { kind: 'folder'; path: string }
   | { kind: 'video-folder'; path: string }
   | { kind: 'playlist'; id: string; name: string }
   /** A pinned album/artist icon. `key` is the album or artist name. */
-  | { kind: 'pin'; pinKind: 'album' | 'artist'; key: string };
+  | { kind: 'pin'; pinKind: 'album' | 'artist'; key: string }
+  /** A desktop widget card (now playing, up next, stats…). */
+  | { kind: 'widget'; widget: WidgetId };
 
 /** Where the menu is anchored, in viewport (fixed) coords. */
 export interface MenuAnchor {

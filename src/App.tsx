@@ -22,6 +22,8 @@ import { RadarView } from './components/RadarView';
 import { useRadar, useOnlineRadar } from './hooks/useRadar';
 import { useExplicitDetect, useOnlineExplicit } from './hooks/useExplicitDetect';
 import { useLyricsBackground } from './hooks/useLyricsBackground';
+import { useArtistPhotoAutofill } from './hooks/useArtistPhotoAutofill';
+import { useOnlineArtist } from './hooks/useOnlineArtist';
 import { useOnlineLyrics, useAutoLyrics } from './hooks/useOnlineLyrics';
 import { ownedArtists } from './services/recommend';
 import { warmThumbs } from './services/thumbCache';
@@ -35,7 +37,7 @@ import { FolderWindow } from './components/FolderWindow';
 import { PlaylistWindow } from './components/PlaylistWindow';
 import { DesktopVideos, videoIconFor } from './components/DesktopVideos';
 import { VideoFolderWindow } from './components/VideoFolderWindow';
-import { VideoPlayerWindow } from './components/VideoPlayerWindow';
+import { VideoPlayerWindow, videoPlayerRemote, type VideoStartAt } from './components/VideoPlayerWindow';
 import { folderIconFor } from './components/FolderIcon';
 import { rootFolders } from './library/folderTree';
 import { useVideoLibrary } from './library/useVideoLibrary';
@@ -74,6 +76,10 @@ import { useYouTube, YOUTUBE_PLAYER_ID } from './hooks/useYouTube';
 import { useDockTransport } from './youtube/useDockTransport';
 import { useYouTubeLinkDrop } from './youtube/useYouTubeLinkDrop';
 import { YouTubeAddDialog } from './youtube/YouTubeAddDialog';
+import { TagEditorHost } from './tags/TagEditorHost';
+import { useWidgets, setWidget } from './widgets/widgetStore';
+import { useListenCounter } from './widgets/listenStats';
+import { useAutoTags, useTagAutoFill } from './tags/useTagAutoFill';
 import { applyFontPreset, DEFAULT_FONT_PRESET } from './theme/fontPresets';
 import { BackgroundsView } from './components/BackgroundsView';
 import { LanguageProvider } from './i18n/LanguageContext';
@@ -255,11 +261,17 @@ export default function App() {
   // only when opted in) so the RATING filter works without advisory tags.
   const [onlineExplicit] = useOnlineExplicit();
   useExplicitDetect(player.playlist, player.updateTrackDetails, onlineExplicit);
+  // Artist photos load in the background (Deezer only, opt-in), so the ARTISTS
+  // grid has faces before any artist page is opened.
+  const [onlineArtistOn] = useOnlineArtist();
+  useArtistPhotoAutofill(player.playlist, onlineArtistOn);
   // Lyrics for the playing song, the next ones queued, then the whole library —
   // without the LYRICS window open. Same opt-ins as the window's auto-fetch.
   const [onlineLyricsOn] = useOnlineLyrics();
   const [autoLyricsOn] = useAutoLyrics();
   useLyricsBackground(player.playlist, player.currentTrack, player.queue, player.updateTrackDetails, onlineLyricsOn && autoLyricsOn);
+  const [autoTagsOn] = useAutoTags();
+  useTagAutoFill(player.playlist, player.currentTrack, player.updateTrackDetails, player.setTrackCover, autoTagsOn);
   // ENGINE SIDE of the visualizer stream. Streams analyser frames ONLY when a
   // client window subscribes (demand) AND audio plays — neither happens in the
   // single window today, so the loop never runs. See publishVisualizer.ts.
@@ -434,6 +446,12 @@ export default function App() {
   // Route OS media-session actions (headphone taps: 1=play/pause, 2=next,
   // 3=prev — Bluetooth AVRCP / wired remotes) into the transport. Contained in
   // its own hook; see src/hooks/useMediaSession.ts.
+  // Desktop widgets (desktop right-click → ADD WIDGET). 'youtube' on = the
+  // YouTube player lives on the desktop as a card instead of its window.
+  const widgets = useWidgets();
+  const ytPinned = youtubeEnabled && widgets.has('youtube');
+  useListenCounter(dock.isPlaying, dock.track?.id);
+
   useMediaSession({
     currentTrack: dock.track,
     isPlaying: dock.isPlaying,
@@ -528,7 +546,7 @@ export default function App() {
       ...pinned.pins.map((p) => pinId(p)),
       // Widgets share the icon position store, so they are dragged, clamped and
       // persisted by exactly the same code as the icons.
-      ...widgetIds(radarEnabled),
+      ...widgetIds(radarEnabled, widgets),
     ];
     const ROWS = 5, CELL_X = 104, CELL_Y = 112, ORIGIN = 16;
     const out: Record<string, IconPos> = {};
@@ -539,7 +557,11 @@ export default function App() {
       };
     });
     return out;
-  }, [desktopFolders, userPlaylists, desktopVideos, iconPositions, stationsEnabled, stations.stations, youtubeEnabled, youtube.items, cloudEnabled, cloud.sources, pinned.pins, radarEnabled]);
+  }, [desktopFolders, userPlaylists, desktopVideos, iconPositions, stationsEnabled, stations.stations, youtubeEnabled, youtube.items, cloudEnabled, cloud.sources, pinned.pins, radarEnabled, widgets]);
+
+  // Widgets other than Radar aren't in the grid list above (they start in a
+  // column on the right), so they read their saved spots straight from the store.
+  const widgetPositions = React.useMemo(() => ({ ...iconPositions, ...iconPositionsResolved }), [iconPositions, iconPositionsResolved]);
 
   // Wire endpoints currently on the desktop: folders, playlists, video roots, and
   // pinned albums/artists. Offline roots can't play, so they aren't wirable.
@@ -758,6 +780,15 @@ export default function App() {
     [playlist, playTrack]
   );
 
+  // Phone puts a video on the PC screen, at the spot it was watching.
+  const [videoStartAt, setVideoStartAt] = React.useState<VideoStartAt | null>(null);
+  const playVideoId = (id: string, at: number) => {
+    const clip = videos.find((v) => v.id === id);
+    if (!clip) return;
+    setVideoStartAt((p) => ({ id, at, n: Math.max(Date.now(), (p?.n ?? 0) + 1) }));
+    openVideo(clip);
+  };
+
   useRemoteServer({
     enabled: remoteEnabled,
     player: {
@@ -779,6 +810,9 @@ export default function App() {
       isShuffle: player.shuffle,
       repeatMode: player.repeatMode,
       playTrackId,
+      playVideoId,
+      toggleVideo: () => videoPlayerRemote.toggle?.(),
+      stopVideo: closeVideoPlayer,
     },
     videos,
     onStatus: setRemoteStatus,
@@ -1006,7 +1040,7 @@ export default function App() {
             // Right-click on empty desktop (not on a window) opens the system menu.
             onContextMenu={(e) => {
               if (e.target !== e.currentTarget) return;
-              menu.openAt(e, { kind: 'desktop', stationsEnabled, youtubeEnabled });
+              menu.openAt(e, { kind: 'desktop', stationsEnabled, youtubeEnabled, radarEnabled });
             }}
           >
             {/* Desktop wallpaper behind the windows (preset / color / custom image) */}
@@ -1120,6 +1154,12 @@ export default function App() {
                 onClose={() => setYoutubeAddOpen(false)}
               />
             )}
+            <TagEditorHost
+              playlist={player.playlist}
+              currentTrack={currentTrack}
+              updateTrackDetails={player.updateTrackDetails}
+              setTrackCover={player.setTrackCover}
+            />
 
             {/* EXPERIMENTAL cloud sources (Google Drive / iCloud sync folders) as
                 desktop icons. Only mounts when toggled on in Settings. A tile is a
@@ -1159,9 +1199,39 @@ export default function App() {
             <DesktopWidgets
               radarEnabled={radarEnabled}
               radar={radar}
-              positions={iconPositionsResolved}
+              positions={widgetPositions}
               onMove={moveIcon}
               onOpenRadar={() => openWindow('radar')}
+              transport={{
+                track: dock.track,
+                isPlaying: dock.isPlaying,
+                progress: dock.progress,
+                duration: dock.duration,
+                source: dock.source,
+                togglePlay: dock.togglePlay,
+                playNext: dock.playNext,
+                playPrev: dock.playPrev,
+              }}
+              onOpenDeck={() => {
+                if (dock.source === 'youtube' && ytPinned) return; // the card IS the player
+                onTaskbarSelect(dock.source === 'youtube' ? YOUTUBE_PLAYER_ID : 'player');
+              }}
+              youtubeEnabled={youtubeEnabled}
+              youtubePlayer={
+                ytPinned ? (
+                  <YouTubePlayerWindow
+                    item={winState[YOUTUBE_PLAYER_ID]?.open ? youtube.currentItem : null}
+                    onPlay={youtube.pauseMusicForYouTube}
+                    onEnded={youtube.onYouTubeEnded}
+                    compact
+                  />
+                ) : null
+              }
+              youtubeTitle={winState[YOUTUBE_PLAYER_ID]?.open ? youtube.currentItem?.name ?? null : null}
+              youtubePlaying={!!winState[YOUTUBE_PLAYER_ID]?.open}
+              onUnpinYouTube={() => setWidget('youtube', false)}
+              onContextMenu={(e, w) => menu.openAt(e, { kind: 'widget', widget: w })}
+              onCloseYouTube={youtube.closePlayer}
             />
 
             {/* Cables linking desktop objects for end-to-end playback. Above the
@@ -1342,6 +1412,7 @@ export default function App() {
               >
                 <VideoPlayerWindow
                   video={currentVideo}
+                  startAt={videoStartAt}
                   onPlay={pauseMusicForVideo}
                   onMeta={noteVideoMeta}
                   onPlayingChange={setVideoPlaying}
@@ -1351,7 +1422,7 @@ export default function App() {
             )}
 
             {/* YOUTUBE PLAYER — a single window with the embedded YouTube player */}
-            {winState[YOUTUBE_PLAYER_ID]?.open && (
+            {winState[YOUTUBE_PLAYER_ID]?.open && !ytPinned && (
               <BrutalWindow
                 key={YOUTUBE_PLAYER_ID}
                 id={YOUTUBE_PLAYER_ID}
@@ -1373,6 +1444,7 @@ export default function App() {
                   item={youtube.currentItem}
                   onPlay={youtube.pauseMusicForYouTube}
                   onEnded={youtube.onYouTubeEnded}
+                  onPin={() => setWidget('youtube', true)}
                 />
               </BrutalWindow>
             )}
@@ -1431,7 +1503,7 @@ export default function App() {
                       minimized: winState[VIDEO_PLAYER_ID].minimized,
                     }]
                   : []),
-                ...(winState[YOUTUBE_PLAYER_ID]?.open
+                ...(winState[YOUTUBE_PLAYER_ID]?.open && !ytPinned
                   ? [{
                       id: YOUTUBE_PLAYER_ID,
                       title: youtube.currentItem?.name ?? 'YOUTUBE',
@@ -1442,7 +1514,7 @@ export default function App() {
                   : []),
               ]}
               onSelect={onTaskbarSelect}
-              onStart={(x, y) => menu.openAtPoint(x, y, { kind: 'desktop', stationsEnabled, youtubeEnabled })}
+              onStart={(x, y) => menu.openAtPoint(x, y, { kind: 'desktop', stationsEnabled, youtubeEnabled, radarEnabled })}
               nowPlaying={{
                 track: dock.track,
                 isPlaying: dock.isPlaying,
@@ -1454,9 +1526,12 @@ export default function App() {
                 seek: dock.seek,
                 source: dock.source,
                 // While YouTube has the dock, the widget opens its window instead of STAGE.
-                onToggleDeck: () => onTaskbarSelect(dock.source === 'youtube' ? YOUTUBE_PLAYER_ID : 'player'),
+                onToggleDeck: () => {
+                  if (dock.source === 'youtube' && ytPinned) return; // playing on the desktop card
+                  onTaskbarSelect(dock.source === 'youtube' ? YOUTUBE_PLAYER_ID : 'player');
+                },
                 deckActive: dock.source === 'youtube'
-                  ? !!winState[YOUTUBE_PLAYER_ID]?.open && !winState[YOUTUBE_PLAYER_ID]?.minimized
+                  ? ytPinned || (!!winState[YOUTUBE_PLAYER_ID]?.open && !winState[YOUTUBE_PLAYER_ID]?.minimized)
                   : (winState.player.open && !winState.player.minimized) || poppedWindows.has('player'),
               }}
             />

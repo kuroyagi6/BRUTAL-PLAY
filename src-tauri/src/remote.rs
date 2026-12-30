@@ -11,12 +11,15 @@
 //! (`%APPDATA%\BRUTAL\`, then `%APPDATA%\react-example\`), read-only, so paired
 //! phones stay paired and keep their trust.
 //!
-//! The phone page (remote/page.rs) is the JS `PAGE` string verbatim. To
-//! regenerate it after editing electron/remotePage.cjs, write
-//! `require('./electron/remotePage.cjs').PAGE` into the raw string with node.
+//! The phone page lives in remote/page.rs. It started as the JS `PAGE` string;
+//! with the Electron source removed, page.rs is now the one to edit.
 
+mod awake;
 mod page;
 mod server;
+mod tailnet;
+mod transcode;
+mod video;
 #[cfg(test)]
 mod tests;
 
@@ -101,6 +104,14 @@ fn build_config(app: AppHandle) -> Config {
         resolve: crate::paths::resolve_existing_path,
         // Phone commands go to the main window only.
         on_command: Box::new(move |cmd| {
+            // "Play on the PC screen" is for watching: bring BRUTAL forward.
+            if cmd.get("type").and_then(Value::as_str) == Some("playVideo") {
+                if let Some(w) = emitter.get_webview_window("main") {
+                    let _ = w.unminimize();
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
             if let Err(e) = emitter.emit_to("main", "remote-command", cmd) {
                 log::error!("remote command failed: {e}");
             }

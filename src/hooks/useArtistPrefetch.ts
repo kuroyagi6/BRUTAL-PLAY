@@ -8,7 +8,7 @@
 // button in Settings — it makes one network request per artist, so it is never
 // automatic.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { resolveArtistProfile, PROFILE_VERSION, type JsonGetter } from '../services/artistProfile';
+import { resolveArtistProfile, isProfileFresh, type JsonGetter } from '../services/artistProfile';
 import { getArtistProfile, saveArtistProfile } from '../services/dbService';
 import { collectArtists } from '../utils/artistCredits';
 
@@ -85,7 +85,7 @@ export function useArtistPrefetch(tracks: { artist?: string }[]): UseArtistPrefe
         for (const n of names) {
           try {
             const cached = await getArtistProfile(n.trim().toLowerCase());
-            if (!cached || (cached.v ?? 1) < PROFILE_VERSION) todo.push(n);
+            if (!isProfileFresh(cached)) todo.push(n);
           } catch {
             todo.push(n);
           }

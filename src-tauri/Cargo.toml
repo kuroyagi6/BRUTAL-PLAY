@@ -60,8 +60,9 @@ webpki-roots = "1"
 
 # ── [drive] Google OAuth + Drive ──
 # DPAPI (CryptProtectData, CurrentUser scope) for the token store + COM init for
-# ShellExecuteExW. Code paths are #[cfg(windows)]; the crate builds everywhere.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Com"] }
+# ShellExecuteExW, and power requests that keep the PC awake for the phone
+# remote. Code paths are #[cfg(windows)]; the crate builds everywhere.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_Power", "Win32_System_Threading"] }
 # ── end [drive] ──
 
 # ── [remote] LAN phone remote server ──
@@ -69,6 +70,10 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 tokio-util = { version = "0.7", features = ["io"] }
 if-addrs = "0.13"
 qrcode = { version = "0.14", default-features = false }
+# Data-saver stream: decode any library format (pure Rust) and re-encode to
+# MP3 with LAME (built from source by cc on Windows; LGPL).
+symphonia = { version = "0.5", features = ["all"] }
+mp3lame-encoder = "0.2"
 # ── end [remote] ──
 
 # ── [bus] player bus, viz stream, drag session, pop-out windows ──
@@ -77,6 +82,9 @@ qrcode = { version = "0.14", default-features = false }
 # ── [ship] updater, bundling ──
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# One BRUTAL at a time: a second launch focuses the running window instead of
+# starting another copy (which took the next phone port and a library of its own).
+tauri-plugin-single-instance = "2"
 # ── end [ship] ──
 
 [dev-dependencies]

@@ -20,9 +20,22 @@ pub mod drive; // electron/googleAuth.cjs + electron/googleDrive.cjs
 pub mod remote; // electron/remoteServer.cjs + electron/remotePage.cjs
 pub mod bus; // player bus, viz stream, drag session, popped-out windows (main.cjs)
 pub mod update; // electron/autoUpdate.cjs
+pub mod tags; // tag editor: read/write a file's tags (lofty)
 
 pub fn run() {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    // Registered first, as the plugin requires. A second launch (Start menu,
+    // shortcut) brings this window back and exits, instead of a second BRUTAL
+    // that takes the next phone port and keeps its own copy of the library.
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            use tauri::Manager;
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init());
     // ── [ship] extra plugins go here ──
     // Driven from Rust by update.rs only; no JS permission is granted for
     // either plugin's own commands.
@@ -56,6 +69,9 @@ pub fn run() {
             library::select_video_folder,
             library::scan_metadata,
             library::watch_folders,
+            tags::read_tags,
+            tags::write_tags,
+            tags::fetch_cover,
             // end [library]
             // [net]
             net::http_get_json,

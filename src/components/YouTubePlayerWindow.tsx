@@ -1,8 +1,8 @@
 import React from 'react';
-import { Youtube, ListVideo, ExternalLink } from 'lucide-react';
+import { Youtube, ListVideo, ExternalLink, Pin } from 'lucide-react';
 import type { YouTubeItem } from '../types';
 import { youTubeEmbedUrl, youTubeWatchUrl } from '../utils/youtube';
-import { publishYt, resetYt, setYtSender, type YtFunc } from '../youtube/ytTransport';
+import { publishYt, resetYt, setYtSender, getYt, type YtFunc } from '../youtube/ytTransport';
 
 // The single YouTube player window. Plays through YouTube's OWN embedded player
 // via a plain <iframe> (the reliable path — verified to render) with
@@ -28,13 +28,29 @@ interface YouTubePlayerWindowProps {
   item: YouTubeItem | null;
   onPlay: () => void;
   onEnded: () => void;
+  /** Card mode (pinned to the desktop): just the video, no bottom bar. */
+  compact?: boolean;
+  /** Shown in the bottom bar: move the player onto the desktop. */
+  onPin?: () => void;
 }
 
 // How long to wait after an ENDED before believing the whole item is done. A
 // playlist's next clip starts well within this window and cancels the handoff.
 const END_GRACE_MS = 1500;
 
-export const YouTubePlayerWindow: React.FC<YouTubePlayerWindowProps> = ({ item, onPlay, onEnded }) => {
+export const YouTubePlayerWindow: React.FC<YouTubePlayerWindowProps> = ({ item, onPlay, onEnded, compact, onPin }: YouTubePlayerWindowProps) => {
+  // Pinning/unpinning moves the player to another spot on the page, and a moved
+  // iframe reloads. So on mount, if this same item was already playing (the old
+  // instance hasn't cleaned up yet during this render), pick up where it was:
+  // same second, same clip of a playlist, same paused/playing state.
+  const [resume] = React.useState(() => {
+    const s = getYt();
+    if (!item || !s.active) return null;
+    const sameVideo = item.kind === 'video' ? s.videoId === item.ytId : true;
+    if (!sameVideo) return null;
+    return { itemId: item.id, start: s.currentTime, videoId: item.kind === 'playlist' ? s.videoId || undefined : undefined, playing: s.playing };
+  });
+  const resumeFor = resume && item && resume.itemId === item.id ? resume : null;
   const iframeRef = React.useRef<HTMLIFrameElement>(null);
   const onPlayRef = React.useRef(onPlay);
   onPlayRef.current = onPlay;
@@ -43,8 +59,9 @@ export const YouTubePlayerWindow: React.FC<YouTubePlayerWindowProps> = ({ item, 
 
   React.useEffect(() => {
     if (!item) return;
-    // Loading an item is the user's intent to play — pause the music now.
-    onPlayRef.current();
+    // Loading an item is the user's intent to play — pause the music now (not
+    // when it's only moving and was paused).
+    if (!resumeFor || resumeFor.playing) onPlayRef.current();
 
     const iframe = iframeRef.current;
     if (!iframe) return;
@@ -130,7 +147,16 @@ export const YouTubePlayerWindow: React.FC<YouTubePlayerWindowProps> = ({ item, 
     const kick = window.setTimeout(register, 800);
 
     // The dock + media keys drive the player through this (IFrame API commands).
-    publishYt({ active: true, playing: true, owner: 'youtube', title: item.name, channel: '', videoId: item.kind === 'video' ? item.ytId : '', currentTime: 0, duration: 0 });
+    publishYt({
+      active: true,
+      playing: resumeFor ? resumeFor.playing : true,
+      owner: 'youtube',
+      title: item.name,
+      channel: '',
+      videoId: item.kind === 'video' ? item.ytId : resumeFor?.videoId ?? '',
+      currentTime: resumeFor?.start ?? 0,
+      duration: 0,
+    });
     setYtSender((func: YtFunc, args: unknown[]) => {
       iframe.contentWindow?.postMessage(
         JSON.stringify({ event: 'command', func, args, id: item.id, channel: 'widget' }),
@@ -168,7 +194,7 @@ export const YouTubePlayerWindow: React.FC<YouTubePlayerWindowProps> = ({ item, 
           key={item.id}
           ref={iframeRef}
           title={item.name}
-          src={youTubeEmbedUrl(item)}
+          src={youTubeEmbedUrl(item, resumeFor ? resumeFor.playing : true, resumeFor ?? undefined)}
           className="w-full h-full border-0"
           allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
           allowFullScreen
@@ -177,7 +203,7 @@ export const YouTubePlayerWindow: React.FC<YouTubePlayerWindowProps> = ({ item, 
       </div>
 
       {/* Title bar with the kind badge and the always-there YouTube fallback link. */}
-      <div className="shrink-0 border-t-4 border-brutal-white bg-brutal-black p-2 flex items-center gap-2">
+      {!compact && <div className="shrink-0 border-t-4 border-brutal-white bg-brutal-black p-2 flex items-center gap-2">
         {item.kind === 'playlist' ? (
           <ListVideo size={12} className="shrink-0 text-brutal-neon" />
         ) : (
@@ -196,7 +222,17 @@ export const YouTubePlayerWindow: React.FC<YouTubePlayerWindowProps> = ({ item, 
         >
           <ExternalLink size={11} strokeWidth={3} /> YOUTUBE
         </a>
-      </div>
+        {onPin && (
+          <button
+            type="button"
+            onClick={onPin}
+            title="Pin the player to the desktop"
+            className="shrink-0 flex items-center gap-1 px-2 py-1 border-2 border-brutal-white/40 hover:bg-brutal-neon hover:text-brutal-black hover:border-brutal-black transition-colors font-mono text-[8px] uppercase"
+          >
+            <Pin size={11} strokeWidth={3} /> PIN
+          </button>
+        )}
+      </div>}
     </div>
   );
 };

@@ -7,7 +7,8 @@ import { drive } from './drive';
 import { remote } from './remote';
 import { bus } from './bus';
 import { update } from './update';
+import { tags } from './tags';
 
 export function buildTauriBridge() {
-  return { ...media, ...library, ...net, ...drive, ...remote, ...bus, ...update };
+  return { ...media, ...library, ...net, ...drive, ...remote, ...bus, ...update, ...tags };
 }
