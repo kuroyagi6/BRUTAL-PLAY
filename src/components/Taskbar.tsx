@@ -1,5 +1,6 @@
 import React from 'react';
-import { Play, Pause, SkipBack, SkipForward, Disc } from 'lucide-react';
+import { Play, Pause, SkipBack, SkipForward, Disc, Pin } from 'lucide-react';
+import { useWindowPins } from './windowPins';
 import type { Track } from '../types';
 import { useI18n } from '../i18n/LanguageContext';
 
@@ -148,6 +149,7 @@ function NowPlaying({
 }
 
 export const Taskbar: React.FC<TaskbarProps> = ({ windows, onSelect, nowPlaying, onStart }) => {
+  const pins = useWindowPins();
   const { t } = useI18n();
 
   return (
@@ -172,7 +174,10 @@ export const Taskbar: React.FC<TaskbarProps> = ({ windows, onSelect, nowPlaying,
         <div className="flex items-center gap-1 px-1.5 py-1.5 overflow-x-auto custom-scrollbar">
           {windows.map((w) => {
             const active = w.open && !w.minimized;
-            const title = w.open
+            const pinned = !!pins[w.id];
+            const title = pinned
+              ? `PINNED_${w.title} // unpin it from its title bar`
+              : w.open
               ? w.minimized
                 ? `${t('tb.restore')}_${w.title}`
                 : `${t('tb.minimize')}_${w.title}`
@@ -191,6 +196,10 @@ export const Taskbar: React.FC<TaskbarProps> = ({ windows, onSelect, nowPlaying,
                 }`}
               >
                 {icon(w.icon, 18)}
+                {/* pinned: the window is locked in place, so this chip does nothing */}
+                {pinned && (
+                  <Pin size={9} strokeWidth={3} className="absolute top-[2px] right-[2px] fill-current" aria-hidden />
+                )}
                 {/* running indicator, tucked in the corner */}
                 <span
                   className={`absolute bottom-[3px] right-[3px] w-1.5 h-1.5 ${

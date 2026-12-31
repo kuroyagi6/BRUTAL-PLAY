@@ -94,6 +94,14 @@ export const useAudioPlayer = () => {
   // null when playback started from the library/spotlight (unwired). Wires only
   // fire when this is set. See src/audio/wires.ts.
   const activeSourceRef = React.useRef<NodeRef | null>(null);
+  // The same value as state, for readers outside the engine (FX presets follow
+  // the playlist being played). Written only through setSource, so the two
+  // never disagree; the transport keeps reading the ref.
+  const [activeSource, setActiveSource] = React.useState<NodeRef | null>(null);
+  const setSource = React.useCallback((node: NodeRef | null) => {
+    activeSourceRef.current = node;
+    setActiveSource(node);
+  }, []);
   // Mirrors so the stable transport callbacks read the live graph/playlists.
   const wiresRef = React.useRef(wires);
   const userPlaylistsRef = React.useRef(userPlaylists);
@@ -173,7 +181,7 @@ export const useAudioPlayer = () => {
       // handler. If it takes over, audio yields (the "video pauses music" rule).
       const handler = videoWireHandlerRef.current;
       if (handler && handler(node)) {
-        activeSourceRef.current = node;
+        setSource(node);
         setIsPlaying(false);
         return true;
       }
@@ -185,7 +193,7 @@ export const useAudioPlayer = () => {
       // handoff contract as video: if the handler takes over, audio yields.
       const handler = youtubeWireHandlerRef.current;
       if (handler && handler(node)) {
-        activeSourceRef.current = node;
+        setSource(node);
         setIsPlaying(false);
         return true;
       }
@@ -216,7 +224,7 @@ export const useAudioPlayer = () => {
 
     queueRef.current = ids;
     setQueue(ids);
-    activeSourceRef.current = node;
+    setSource(node);
     setCurrentTrackId(fromStart ? ids[0] : ids[ids.length - 1]);
     setIsPlaying(true);
     return true;
@@ -747,7 +755,7 @@ export const useAudioPlayer = () => {
     if (index < 0 || index >= playlist.length) return;
     queueRef.current = orderedIds && orderedIds.length > 0 ? orderedIds : playlist.map((t) => t.id);
     setQueue(queueRef.current);
-    activeSourceRef.current = source ?? null;
+    setSource(source ?? null);
     initAudioContext();
     setCurrentTrackId(playlist[index].id);
     setIsPlaying(true);
@@ -793,6 +801,7 @@ export const useAudioPlayer = () => {
   return {
     playlist,
     currentTrack,
+    activeSource,
     currentIndex,
     isPlaying,
     progress,

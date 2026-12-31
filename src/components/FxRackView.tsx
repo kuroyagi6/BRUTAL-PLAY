@@ -4,6 +4,7 @@ import { usePlayer } from '../player/PlayerContext';
 import { usePersistentState } from '../hooks/usePersistentState';
 import { useElementWidth } from '../hooks/useElementWidth';
 import { FxAnalyzer } from './FxAnalyzer';
+import { FxPresetBar } from '../fx/FxPresetBar';
 
 const SPEED_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const DELAY_TIMES = [0.125, 0.25, 0.375, 0.5];
@@ -307,6 +308,9 @@ export function FxRackView() {
           </button>
         </div>
       </div>
+
+      {/* Presets: what sound is on, save as preset, keep temporary changes. */}
+      <FxPresetBar />
 
       {/* Body. Wide: controls column + analyzer. Narrow: one scrolling column —
           the analyzer is deliberately absent there rather than squeezed into a

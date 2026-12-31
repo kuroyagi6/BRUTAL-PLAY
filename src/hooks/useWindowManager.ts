@@ -1,5 +1,6 @@
 import React from 'react';
 import type { BrutalWindowHandle } from '../components/BrutalWindow';
+import { isWindowPinned } from '../components/windowPins';
 
 export type WinRuntime = { open: boolean; minimized: boolean };
 
@@ -26,7 +27,8 @@ export function useWindowManager(panelIds: string[], showShortcuts: boolean) {
   // ignored here — everything starts minimized.
   const initialWinState = React.useCallback(
     (): Record<string, WinRuntime> =>
-      Object.fromEntries(panelIds.map((id) => [id, { open: true, minimized: true }])),
+      // A pinned panel is the exception: it comes back showing, where it was pinned.
+      Object.fromEntries(panelIds.map((id) => [id, { open: true, minimized: !isWindowPinned(id) }])),
     [panelIds]
   );
 
@@ -60,11 +62,13 @@ export function useWindowManager(panelIds: string[], showShortcuts: boolean) {
   // cleared by the caller, which owns their open-lists).
   const resetWindows = () => setWinState(initialWinState());
 
+  // A pinned window can't be stowed, closed or toggled from the dock: it stays
+  // put until unpinned (see components/windowPins).
   const toggleMinimize = (id: string) =>
-    setWinState((s) => ({ ...s, [id]: { ...s[id], minimized: !s[id].minimized } }));
+    isWindowPinned(id) ? undefined : setWinState((s) => ({ ...s, [id]: { ...s[id], minimized: !s[id].minimized } }));
 
   const closeWindow = (id: string) =>
-    setWinState((s) => ({ ...s, [id]: { ...s[id], open: false } }));
+    isWindowPinned(id) ? undefined : setWinState((s) => ({ ...s, [id]: { ...s[id], open: false } }));
 
   // Launch/focus a window (used by the system menu to open Settings).
   const openWindow = (id: string) =>
@@ -73,7 +77,7 @@ export function useWindowManager(panelIds: string[], showShortcuts: boolean) {
   // Taskbar click: launch a closed window, restore a minimized one, or minimize
   // a visible one.
   const handleTaskbarClick = (id: string) =>
-    setWinState((s) => {
+    isWindowPinned(id) ? undefined : setWinState((s) => {
       const w = s[id];
       if (!w.open) return { ...s, [id]: { open: true, minimized: false } };
       if (w.minimized) return { ...s, [id]: { ...w, minimized: false } };

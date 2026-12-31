@@ -1,8 +1,13 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
-import { ChevronDown, Maximize2, Minimize2, Power, ExternalLink } from 'lucide-react';
+import { ChevronDown, Maximize2, Minimize2, ExternalLink, Pin } from 'lucide-react';
 import { rectForTarget, edgeTargetFromPoint, DOCK_RESERVE, type SnapZone, type EdgeTarget } from './windowSnap';
+import { useWindowPins, pinnedRect, pinWindow, unpinWindow } from './windowPins';
+
+/** Pinned windows sit above the desktop's widgets (z 1) and wires (z 2) but
+ *  below every normal window (those start at 11 once shown). */
+const PINNED_Z = 3;
 
 /** Imperative handle so App can drive the focused window from a keybind. */
 export interface BrutalWindowHandle {
@@ -22,7 +27,11 @@ interface BrutalWindowProps {
   initialSize?: { width: number; height: number };
   isMinimized: boolean;
   onMinimize: () => void;
+  /** Kept for callers; the title bar no longer has a close button (stow instead). */
   onClose?: () => void;
+  /** Show the pin-in-place button (default true). Off for windows that can't
+   *  come back on their own at launch, like the video player. */
+  pinnable?: boolean;
   /** When provided, shows a "pop out to its own OS window" button in the titlebar. */
   onPopOut?: () => void;
   /** Open maximized (fills the desktop) instead of floating at initialPos/size. */
@@ -42,6 +51,9 @@ interface BrutalWindowProps {
 
 let globalZIndex = 10;
 
+const BTN = 'p-1 hover:bg-brutal-neon transition-colors border-2 border-transparent hover:border-brutal-black';
+const LOCKED_BTN = 'p-1 border-2 border-transparent opacity-30 cursor-not-allowed';
+
 export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowProps>(function BrutalWindow({
   id,
   title,
@@ -53,6 +65,7 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
   onMinimize,
   onClose,
   onPopOut,
+  pinnable = true,
   defaultMaximized = false,
   zIndex,
   onFocus,
@@ -63,8 +76,16 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
   onInteractionEnd,
   resetToken,
 }, ref) {
-  const [size, setSize] = useState(initialSize);
-  const [isMaximized, setIsMaximized] = useState(defaultMaximized);
+  // A window pinned last time opens exactly where it was pinned.
+  const startPin = pinnable ? pinnedRect(id) : null;
+  const pins = useWindowPins();
+  const pinned = pinnable && !!pins[id];
+  // Read by handlers bound once (the imperative handle, drag starts).
+  const pinnedRef = useRef(pinned);
+  pinnedRef.current = pinned;
+
+  const [size, setSize] = useState(startPin ? { width: startPin.width, height: startPin.height } : initialSize);
+  const [isMaximized, setIsMaximized] = useState(startPin ? startPin.maximized : defaultMaximized);
   const [isDragging, setIsDragging] = useState(false);
   const [internalZIndex, setInternalZIndex] = useState(zIndex);
   // True only for the length of a maximize/restore. The window is otherwise
@@ -97,7 +118,7 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
 
   const containerRef = useRef<HTMLDivElement>(null);
   // Store current position as plain refs — no motion value overhead
-  const posRef = useRef({ x: initialPos.x, y: initialPos.y });
+  const posRef = useRef(startPin ? { x: startPin.x, y: startPin.y } : { x: initialPos.x, y: initialPos.y });
   // The desktop element to portal the drag-snap preview into (captured at drag start).
   const snapParentRef = useRef<HTMLElement | null>(null);
 
@@ -114,6 +135,8 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
   useEffect(() => () => stopZoom(), []);
 
   const bringToFront = () => {
+    // A pinned window stays behind the others; clicking it only focuses it.
+    if (pinnedRef.current) { onFocus?.(); return; }
     globalZIndex++;
     setInternalZIndex(globalZIndex);
     onFocus?.();
@@ -124,7 +147,7 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
   }, [isMinimized]);
 
   useEffect(() => {
-    if (resetToken && resetToken > 0) {
+    if (resetToken && resetToken > 0 && !pinnedRef.current) {
       posRef.current = { x: initialPos.x, y: initialPos.y };
       applyTransform(initialPos.x, initialPos.y);
       setSize(initialSize);
@@ -149,7 +172,7 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
   // ─── RAW POINTER DRAG ──────────────────────────────────────────────────────
   // No React state updates during move — just direct DOM writes like Windows.
   const startDrag = (e: React.PointerEvent) => {
-    if (isMaximized) return;
+    if (isMaximized || pinnedRef.current) return;
     e.preventDefault();
     e.stopPropagation();
 
@@ -220,7 +243,7 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
 
   // ─── RAW POINTER RESIZE ────────────────────────────────────────────────────
   const startResize = (e: React.PointerEvent, direction: string) => {
-    if (isMaximized) return;
+    if (isMaximized || pinnedRef.current) return;
     e.preventDefault();
     e.stopPropagation();
     stopZoom();
@@ -317,6 +340,7 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
   };
 
   const toggleMaximize = () => {
+    if (pinnedRef.current) return;
     armZoom();
     setIsMaximized(prev => !prev);
     bringToFront();
@@ -325,6 +349,7 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
   // Double-tap the header to flip between MAXIMIZED and RESTORED (windowed): a
   // maximized window drops back to its floating size, any other window maximizes.
   const toggleMaxMin = () => {
+    if (pinnedRef.current) return;
     if (isMaximized) restoreDown();
     else toggleMaximize();
   };
@@ -343,6 +368,7 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
   // the zoom transition animates it. This is the shared core for all three
   // triggers (drag-to-edge, the hover menu, and the keyboard shortcut).
   const applySnap = (target: EdgeTarget) => {
+    if (pinnedRef.current) return;
     if (target === 'maximize') {
       armZoom();
       setIsMaximized(true);
@@ -363,6 +389,7 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
 
   // Restore to normal (windowed) size — the un-maximize half of the keybind pair.
   const restoreDown = () => {
+    if (pinnedRef.current) return;
     setIsMaximized((prev) => {
       if (prev) armZoom();
       return false;
@@ -373,6 +400,47 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
   // Expose maximize/restore so a keybind (App) can drive the focused window.
   // Declared before the early return so the hook order is stable when minimized.
   useImperativeHandle(ref, () => ({ toggleMaximize, restore: restoreDown, snap }), []);
+
+  // Pin = freeze the window as it is right now: spot, size, and whether it's
+  // maximized (a snapped half/quarter is just a spot + size). Unpin hands it
+  // back as a normal window, brought to the front.
+  const togglePin = () => {
+    if (pinnedRef.current) {
+      unpinWindow(id);
+      pinnedRef.current = false;
+      bringToFront();
+      return;
+    }
+    stopZoom();
+    setShowSnapMenu(false);
+    pinWindow(id, { x: posRef.current.x, y: posRef.current.y, width: size.width, height: size.height, maximized: isMaximized });
+  };
+
+  // If BRUTAL's own window is smaller than when this was pinned, nudge (and if
+  // need be shrink) the pinned window so it stays fully on the desktop. Only the
+  // live layout changes; the saved pin is untouched, so a bigger window later
+  // gets the original spot back.
+  useEffect(() => {
+    if (!pinned || isMaximized || isMinimized) return;
+    const fit = () => {
+      const saved = pinnedRect(id);
+      const parent = containerRef.current?.offsetParent as HTMLElement | null;
+      if (!saved || !parent) return;
+      const W = parent.clientWidth;
+      const H = Math.max(0, parent.clientHeight - DOCK_RESERVE);
+      const width = Math.max(Math.min(saved.width, W), Math.min(minWidth, W));
+      const height = Math.max(Math.min(saved.height, H), Math.min(minHeight, H));
+      const x = Math.max(0, Math.min(saved.x, W - width));
+      const y = Math.max(0, Math.min(saved.y, H - height));
+      posRef.current = { x, y };
+      applyTransform(x, y);
+      setSize((s) => (s.width === width && s.height === height ? s : { width, height }));
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pinned, isMaximized, isMinimized, id]);
 
   if (isMinimized) return null;
 
@@ -391,7 +459,7 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
         transform: isMaximized ? 'none' : `translate3d(${posRef.current.x}px, ${posRef.current.y}px, 0)`,
         // Use focus-order z-index even when maximized so multiple maximized
         // windows stack by most-recently-focused (kept below the taskbar's 9999).
-        zIndex: internalZIndex,
+        zIndex: pinned ? PINNED_Z : internalZIndex,
         willChange: 'transform, width, height',
         // brutal-card applies transition-all; that would animate every drag
         // frame over 300ms and make the window trail behind the cursor. The only
@@ -426,14 +494,16 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
       )}
 
       {/* Module faceplate — drag handle. Screw dots + an LED sell "rack unit"
-          rather than an OS titlebar; the controls are stow / solo / eject. */}
+          rather than an OS titlebar; the controls are pin / pop out / solo / stow.
+          (There is no close button: stow puts a window away.) While pinned,
+          only the pin itself works. */}
       <div
         className={`${
           focused
             ? 'bg-brutal-white text-brutal-black border-b-[3px] border-brutal-black'
             : 'bg-brutal-black text-brutal-white/55 border-b border-brutal-white/20'
         } p-2 flex items-center justify-between select-none shrink-0 ${
-          isMaximized ? 'cursor-default' : 'cursor-move'
+          isMaximized || pinned ? 'cursor-default' : 'cursor-move'
         }`}
         onPointerDown={(e) => {
           if ((e.target as HTMLElement).closest('button')) return;
@@ -453,17 +523,20 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
         </div>
 
         <div className="flex items-center gap-1">
-          <button
-            onClick={(e) => { e.stopPropagation(); onMinimize(); }}
-            className="p-1 hover:bg-brutal-neon transition-colors border-2 border-transparent hover:border-brutal-black"
-            title="STOW"
-          >
-            <ChevronDown size={14} strokeWidth={3} />
-          </button>
-          {onPopOut && (
+          {pinnable && (
+            <button
+              onClick={(e) => { e.stopPropagation(); togglePin(); }}
+              className={pinned ? 'p-1 bg-brutal-neon text-brutal-black border-2 border-brutal-black transition-colors' : BTN}
+              title={pinned ? 'UNPIN // move it again' : 'PIN IN PLACE // stays here, even after restart'}
+              aria-pressed={pinned}
+            >
+              <Pin size={14} strokeWidth={3} className={pinned ? 'fill-current' : ''} />
+            </button>
+          )}
+          {onPopOut && !pinned && (
             <button
               onClick={(e) => { e.stopPropagation(); onPopOut(); }}
-              className="p-1 hover:bg-brutal-neon transition-colors border-2 border-transparent hover:border-brutal-black"
+              className={BTN}
               title="POP OUT // own window"
             >
               <ExternalLink size={14} strokeWidth={3} />
@@ -471,13 +544,14 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
           )}
           <div
             className="relative"
-            onPointerEnter={openSnapMenu}
+            onPointerEnter={() => { if (!pinned) openSnapMenu(); }}
             onPointerLeave={closeSnapMenu}
           >
             <button
               onClick={(e) => { e.stopPropagation(); toggleMaximize(); }}
-              className="p-1 hover:bg-brutal-neon transition-colors border-2 border-transparent hover:border-brutal-black"
-              title={isMaximized ? 'UNSOLO' : 'SOLO // hover to tile'}
+              disabled={pinned}
+              className={pinned ? LOCKED_BTN : BTN}
+              title={pinned ? 'UNPIN TO RESIZE' : isMaximized ? 'UNSOLO' : 'SOLO // hover to tile'}
             >
               {isMaximized ? <Minimize2 size={14} strokeWidth={3} /> : <Maximize2 size={14} strokeWidth={3} />}
             </button>
@@ -485,7 +559,7 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
             {/* Tile menu: three mini-diagrams whose regions each snap the unit to
                 that zone. Kept inside the window bounds so the card's
                 overflow-hidden doesn't clip it. */}
-            {showSnapMenu && (
+            {showSnapMenu && !pinned && (
               <div
                 className="absolute right-0 top-full z-[60] mt-1 before:absolute before:-top-1 before:left-0 before:right-0 before:h-1 before:content-[''] bg-brutal-white text-brutal-black border-4 border-brutal-black p-2 flex gap-2 shadow-[4px_4px_0px_0px_var(--brutal-shadow-color)]"
                 onPointerEnter={openSnapMenu}
@@ -512,15 +586,16 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
               </div>
             )}
           </div>
-          {onClose && (
-            <button
-              onClick={(e) => { e.stopPropagation(); onClose(); }}
-              className="p-1 hover:bg-red-500 hover:text-white transition-colors border-2 border-transparent hover:border-brutal-black"
-              title="EJECT"
-            >
-              <Power size={14} strokeWidth={3} />
-            </button>
-          )}
+          {/* Stow sits far right, where close used to be — the spot the hand
+              goes to put a window away. */}
+          <button
+            onClick={(e) => { e.stopPropagation(); if (!pinned) onMinimize(); }}
+            disabled={pinned}
+            className={pinned ? LOCKED_BTN : BTN}
+            title={pinned ? 'UNPIN TO STOW' : 'STOW'}
+          >
+            <ChevronDown size={14} strokeWidth={3} />
+          </button>
         </div>
       </div>
 
@@ -533,7 +608,7 @@ export const BrutalWindow = React.forwardRef<BrutalWindowHandle, BrutalWindowPro
       </div>
 
       {/* Resize Handles */}
-      {!isMaximized && (
+      {!isMaximized && !pinned && (
         <>
           <div onPointerDown={(e) => startResize(e, 'nw')} className="absolute top-0 left-0 w-3 h-3 cursor-nw-resize z-50" />
           <div onPointerDown={(e) => startResize(e, 'ne')} className="absolute top-0 right-0 w-3 h-3 cursor-ne-resize z-50" />

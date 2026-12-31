@@ -3,6 +3,7 @@ import type { BrutalWindowHandle } from '../components/BrutalWindow';
 import type { SnapZone } from '../components/windowSnap';
 import type { WinRuntime } from './useWindowManager';
 import { VIDEO_PLAYER_ID } from './useVideoWindows';
+import { isWindowPinned } from '../components/windowPins';
 import { eventToToken, matchAction, type ShortcutConfig } from '../shortcuts/registry';
 
 interface ShortcutDeps {
@@ -97,7 +98,7 @@ export function useGlobalShortcuts(deps: ShortcutDeps) {
   // Actually tear the window down. Routes by kind — dynamic windows need their own
   // teardown so the desktop icon / open-list stays in sync.
   const performClose = (id: string | null) => {
-    if (!id) return;
+    if (!id || isWindowPinned(id)) return;
     if (id.startsWith('video:')) closeVideoFolder(id.slice('video:'.length));
     else if (id === VIDEO_PLAYER_ID) closeVideoPlayer();
     else if (id.startsWith('folder:')) closeFolder(id.slice('folder:'.length));
@@ -109,7 +110,7 @@ export function useGlobalShortcuts(deps: ShortcutDeps) {
   // The keybind never closes outright — it stages a confirmation (see the dialog).
   const closeFocused = () => {
     const id = focusedWindowIdRef.current;
-    if (id) setCloseConfirm(id);
+    if (id && !isWindowPinned(id)) setCloseConfirm(id);
   };
 
   React.useEffect(() => {

@@ -101,6 +101,9 @@ interface SettingsViewProps {
   setWireShape: (s: WireShape) => void;
   wireCurrent: WireCurrent;
   setWireCurrent: (c: WireCurrent) => void;
+  /** Show the POP OUT (own window) button in window title bars. Off by default. */
+  popOutButton?: boolean;
+  setPopOutButton?: (v: boolean) => void;
   onOpenBackgrounds: () => void;
   folders: { path: string; count: number }[];
   onAddFolder: () => void;
@@ -294,6 +297,8 @@ export function SettingsView({
   setWireShape,
   wireCurrent,
   setWireCurrent,
+  popOutButton = false,
+  setPopOutButton,
   onOpenBackgrounds,
   folders,
   onAddFolder,
@@ -893,6 +898,14 @@ export function SettingsView({
               <p className="px-5 pt-2 text-xs text-brutal-white/45">Quiet stops the arcing; the zap when you connect still fires.</p>
 
               <Sub>WINDOWS</Sub>
+              {setPopOutButton && (
+                <ToggleRow
+                  title="POP-OUT BUTTON"
+                  desc="Show the button that moves a window into its own separate window."
+                  on={popOutButton}
+                  onChange={setPopOutButton}
+                />
+              )}
               <Row title="RESET WINDOW LAYOUT" desc="Put every window back where it started.">
                 <button type="button" onClick={() => onResetLayout()} className="set-btn">
                   <RotateCcw size={12} /> RESET

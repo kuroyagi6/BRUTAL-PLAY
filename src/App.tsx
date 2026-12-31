@@ -39,7 +39,12 @@ import { DesktopVideos, videoIconFor } from './components/DesktopVideos';
 import { VideoFolderWindow } from './components/VideoFolderWindow';
 import { VideoPlayerWindow, videoPlayerRemote, type VideoStartAt } from './components/VideoPlayerWindow';
 import { folderIconFor } from './components/FolderIcon';
-import { rootFolders } from './library/folderTree';
+import { rootFolders, samePath, isUnder } from './library/folderTree';
+import { pinnedWindowIds } from './components/windowPins';
+import { useFxStore } from './fx/fxPresetStore';
+import { useFxAutoApply } from './fx/useFxAutoApply';
+import { DesktopFxPresets, fxIconId } from './fx/DesktopFxPresets';
+import { FxCablesLayer } from './fx/FxCablesLayer';
 import { useVideoLibrary } from './library/useVideoLibrary';
 import { useFolderWatch } from './library/useFolderWatch';
 import { useRemoteServer, type RemoteStatus, type RemoteDevice } from './remote/useRemoteServer';
@@ -144,6 +149,9 @@ export default function App() {
   // Wire looks: cable routing + what runs through it. Both default to the
   // original look, so an existing desktop is unchanged until it's opted out.
   const [wireShape, setWireShape] = usePersistentState<WireShape>('brutal-wireShape', 'curved');
+  // The title bar's POP OUT button is opt-in (Settings → Desktop → Windows):
+  // most people never use it, and it was one button too many.
+  const [popOutButton, setPopOutButton] = usePersistentState<boolean>('brutal-popOutButton', false);
   const [wireCurrent, setWireCurrent] = usePersistentState<WireCurrent>('brutal-wireCurrent', 'bolt');
   // Desktop wallpaper: active wallpaper + overlay, the imported-image gallery,
   // and import/select/delete handlers. Self-contained (see hooks/useWallpaper).
@@ -252,6 +260,10 @@ export default function App() {
   // PlayerContext (player-only windows read it with usePlayer instead of props),
   // then destructured for App's own logic and the still-drilled views.
   const player = useAudioPlayer();
+  // FX presets: a playlist wired to a preset plays with that sound; anything
+  // else gets the user's own settings back. Moves the rack's knobs only.
+  useFxAutoApply(player);
+  const fxPresets = useFxStore().presets;
   // ENGINE SIDE of the cross-window player bus: publish this window's live player
   // state and apply commands from other windows. No-ops outside Electron (no
   // electronAPI) and invisible until windows actually consume the bus (Phase 1),
@@ -427,6 +439,31 @@ export default function App() {
     wires, playWireNode, setVideoWireHandler, isPlaying, togglePlay,
   });
 
+  // Pinned folder / playlist / video-folder windows come back at launch, once
+  // the library knows the thing still exists (a pinned panel comes back through
+  // the window manager's start state instead). Each is reopened at most once per
+  // run; one whose folder or playlist is gone just stays pinned-but-absent.
+  const reopenedPinsRef = React.useRef<Set<string>>(new Set());
+  React.useEffect(() => {
+    const done = reopenedPinsRef.current;
+    const has = (roots: { path: string; offline?: boolean }[], p: string) =>
+      roots.some((f) => !f.offline && (samePath(f.path, p) || isUnder(p, f.path)));
+    for (const id of pinnedWindowIds()) {
+      if (done.has(id)) continue;
+      if (id.startsWith('folder:')) {
+        const p = id.slice('folder:'.length);
+        if (has(desktopFolders, p)) { done.add(id); openFolder(p); }
+      } else if (id.startsWith('playlist:')) {
+        const pid = id.slice('playlist:'.length);
+        if (userPlaylists.some((pl) => pl.id === pid)) { done.add(id); openPlaylist(pid); }
+      } else if (id.startsWith('video:')) {
+        const p = id.slice('video:'.length);
+        if (has(desktopVideos, p)) { done.add(id); openVideoFolder(p); }
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [desktopFolders, userPlaylists, desktopVideos]);
+
   // Experimental YouTube layer: a saved list of videos/playlists driving one
   // embedded-player window. Parallel to the video layer; shares winState. The only
   // audio-engine coupling (opening pauses music) lives inside the hook. See
@@ -547,6 +584,8 @@ export default function App() {
       // Widgets share the icon position store, so they are dragged, clamped and
       // persisted by exactly the same code as the icons.
       ...widgetIds(radarEnabled, widgets),
+      // FX presets last of all, so saving one never moves an existing icon.
+      ...fxPresets.map((p) => fxIconId(p.id)),
     ];
     const ROWS = 5, CELL_X = 104, CELL_Y = 112, ORIGIN = 16;
     const out: Record<string, IconPos> = {};
@@ -557,7 +596,7 @@ export default function App() {
       };
     });
     return out;
-  }, [desktopFolders, userPlaylists, desktopVideos, iconPositions, stationsEnabled, stations.stations, youtubeEnabled, youtube.items, cloudEnabled, cloud.sources, pinned.pins, radarEnabled, widgets]);
+  }, [desktopFolders, userPlaylists, desktopVideos, iconPositions, stationsEnabled, stations.stations, youtubeEnabled, youtube.items, cloudEnabled, cloud.sources, pinned.pins, radarEnabled, widgets, fxPresets]);
 
   // Widgets other than Radar aren't in the grid list above (they start in a
   // column on the right), so they read their saved spots straight from the store.
@@ -846,7 +885,7 @@ export default function App() {
     closeWindow(id);
   }, [closeWindow]);
   const popOutProps = (id: string) =>
-    canPopOut && isPoppableWindow(id) ? { onPopOut: () => popOutWindow(id) } : {};
+    popOutButton && canPopOut && isPoppableWindow(id) ? { onPopOut: () => popOutWindow(id) } : {};
 
   // Which windows are currently popped out into their own OS window. The desktop
   // skips rendering an in-document copy of these so there's never a duplicate.
@@ -974,6 +1013,8 @@ export default function App() {
             setWireShape={setWireShape}
             wireCurrent={wireCurrent}
             setWireCurrent={setWireCurrent}
+            popOutButton={popOutButton}
+            setPopOutButton={canPopOut ? setPopOutButton : undefined}
             onOpenBackgrounds={() => openWindow('backgrounds')}
             folders={importedFolders}
             onAddFolder={() => handleImport('folder')}
@@ -1237,6 +1278,19 @@ export default function App() {
             {/* Cables linking desktop objects for end-to-end playback. Above the
                 icons, below the windows; drag a node's handle to wire, click to cut.
                 Numbers on the icons show play order (1 = start). */}
+            {/* FX presets + the cables that give a playlist its sound. Apart from
+                the play-order wires on purpose (see fx/FxCablesLayer). */}
+            <DesktopFxPresets
+              positions={iconPositionsResolved}
+              onMove={moveIcon}
+              onOpenRack={() => openWindow('fx')}
+              playlistIds={userPlaylists.map((p) => p.id)}
+            />
+            <FxCablesLayer
+              positions={iconPositionsResolved}
+              playlistIds={userPlaylists.map((p) => p.id)}
+            />
+
             <WiresLayer
               wires={wires}
               nodeIds={wireNodeIds}
@@ -1402,6 +1456,7 @@ export default function App() {
                 isMinimized={winState[VIDEO_PLAYER_ID].minimized}
                 onMinimize={() => toggleMinimize(VIDEO_PLAYER_ID)}
                 onClose={closeVideoPlayer}
+                pinnable={false}
                 onFocus={() => setFocusedWindowId(VIDEO_PLAYER_ID)}
                   focused={focusedWindowId === VIDEO_PLAYER_ID}
                 defaultMaximized={false}
@@ -1432,6 +1487,7 @@ export default function App() {
                 isMinimized={winState[YOUTUBE_PLAYER_ID].minimized}
                 onMinimize={() => toggleMinimize(YOUTUBE_PLAYER_ID)}
                 onClose={youtube.closePlayer}
+                pinnable={false}
                 onFocus={() => setFocusedWindowId(YOUTUBE_PLAYER_ID)}
                   focused={focusedWindowId === YOUTUBE_PLAYER_ID}
                 defaultMaximized={false}
